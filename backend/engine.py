@@ -653,6 +653,10 @@ class InklingLoomEngine:
                 batched_cache = None
                 batched_cache_p1 = None
                 use_batch = False
+                # Snapshot any batched branch cache the exact step it finishes early,
+                # before subsequent steps advance its slot with dummy tokens.
+                finished_batch_caches: dict[int, tuple[list[int], list[Any]]] = {}
+                last_batched_step = 0
 
                 if n > 1 and self.supports_batch is not False:
                     batched_cache = self._try_merge_caches(branch_caches)
@@ -690,10 +694,11 @@ class InklingLoomEngine:
                             batched_cache = None
                             batched_cache_p1 = None
                             branch_caches = [clone_prompt_cache(parent_cache) for _ in range(n)]
-                            replayed_len = len(branch_tokens[0]) - 1
-                            if replayed_len > 0:
-                                for bi in range(n):
-                                    rx = mx.array(branch_tokens[bi][:replayed_len], dtype=mx.int32)[None]
+                            for bi in range(n):
+                                # Replay only the tokens actually consumed before this step for branch bi
+                                replay_ids = branch_tokens[bi][:-1]
+                                if replay_ids:
+                                    rx = mx.array(replay_ids, dtype=mx.int32)[None]
                                     self.model(rx, cache=branch_caches[bi])
                                     mx.eval([c.state for c in branch_caches[bi]])
 
@@ -723,6 +728,8 @@ class InklingLoomEngine:
                         break
 
                     step_lps = forward_all(current_ids)
+                    if use_batch and batched_cache is not None:
+                        last_batched_step = step
                     step_items = []
                     next_ids = list(current_ids)
 
@@ -767,6 +774,25 @@ class InklingLoomEngine:
                             branch_done[b] = True
                             branch_finish_reason[b] = "length"
 
+                        # Snapshot this branch's exact batched cache right when it stops early,
+                        # while batched_cache still covers exactly prompt_ids + branch_tokens[b][:-1].
+                        if (
+                            branch_done[b]
+                            and use_batch
+                            and batched_cache is not None
+                            and step < max_tokens - 1
+                            and not all(branch_done)
+                        ):
+                            try:
+                                snap = [c.extract(b) for c in batched_cache]
+                                mx.eval([c.state for c in snap])
+                                finished_batch_caches[b] = (
+                                    prompt_ids + branch_tokens[b][:-1],
+                                    snap,
+                                )
+                            except Exception:
+                                pass
+
                         step_items.append(
                             {
                                 "branchIndex": b,
@@ -794,11 +820,16 @@ class InklingLoomEngine:
                     try:
                         if use_batch and batched_cache is not None:
                             for b in range(n):
-                                extracted = [c.extract(b) for c in batched_cache]
-                                mx.eval([c.state for c in extracted])
-                                # Cache covers prompt_ids + branch_tokens[b][:-1]
-                                covered = prompt_ids + branch_tokens[b][:-1]
-                                self.prefix_cache.put(num_passes, covered, extracted)
+                                if b in finished_batch_caches:
+                                    covered, snap = finished_batch_caches[b]
+                                    self.prefix_cache.put(num_passes, covered, snap)
+                                elif len(branch_tokens[b]) - 1 == last_batched_step:
+                                    extracted = [c.extract(b) for c in batched_cache]
+                                    mx.eval([c.state for c in extracted])
+                                    covered = prompt_ids + branch_tokens[b][:-1]
+                                    self.prefix_cache.put(num_passes, covered, extracted)
+                                # Else: branch finished at step 0 (already cached as parent_cache)
+                                # or its snapshot failed; never store a mismatched stepped slot.
                         else:
                             for b in range(n):
                                 mx.eval([c.state for c in branch_caches[b]])

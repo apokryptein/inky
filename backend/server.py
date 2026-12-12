@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -44,14 +43,6 @@ def _safe_load_model() -> None:
 
 
 app = FastAPI(title="Inky", lifespan=lifespan)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 
 class GenerateRequest(BaseModel):
@@ -341,7 +332,7 @@ async def api_delete_tree(tree_id: str) -> dict[str, Any]:
 
 # --- Serve built frontend if present ---
 
-FRONTEND_DIST = Path(__file__).parent.parent / "frontend" / "dist"
+FRONTEND_DIST = (Path(__file__).parent.parent / "frontend" / "dist").resolve()
 if FRONTEND_DIST.exists():
     app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIST / "assets")), name="assets")
 
@@ -349,7 +340,11 @@ if FRONTEND_DIST.exists():
     async def serve_spa(full_path: str):
         if full_path.startswith("api/"):
             raise HTTPException(status_code=404, detail="Not found")
-        target = FRONTEND_DIST / full_path
-        if target.is_file():
-            return FileResponse(target)
+        # Strip leading slashes so pathlib never treats full_path as absolute,
+        # then verify strict containment inside FRONTEND_DIST after resolving.
+        rel = full_path.lstrip("/")
+        if rel:
+            target = (FRONTEND_DIST / rel).resolve()
+            if target.is_relative_to(FRONTEND_DIST) and target.is_file():
+                return FileResponse(target)
         return FileResponse(FRONTEND_DIST / "index.html")
