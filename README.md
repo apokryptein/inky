@@ -1,100 +1,105 @@
 # Inky
 
-**A local branching writing studio & loop-pass loom for base models on Apple Silicon.**
+**Write with a base model, not a chatbot.**
 
-Built natively on [MLX](https://github.com/ml-explore/mlx) for Thinking Machines Lab's [`Inkling-2-Mini-Base`](https://huggingface.co/thinkingmachines/Inkling-2-Mini-Base) (26.4B total / 5.4B active, 3×-looped MoE base model). Inky combines calm, continuous prose editing with GPU-batched parallel branching, prefix-cached KV reuse, click-any-word token alternatives, live lookahead corridors, and first-class controls for looped-layer inference.
+Inky is a fast, local branching writing app for Apple Silicon Macs, built for Thinking Machines Lab's [`Inkling-2-Mini-Base`](https://huggingface.co/thinkingmachines/Inkling-2-Mini-Base).
 
-![Inky in Braun theme — vertical tree Map, continuous prose, bottom-docked Branches, and Lookahead](docs/screenshots/hero-braun.png)
+Instead of chatting back and forth with an assistant, you write a few lines, generate several continuations at once, click any word to explore what the model almost said, and navigate your whole draft as a living tree. Everything runs locally on your Mac—no API keys, no rate limits, and nothing leaves your machine.
 
----
-
-## Highlights
-
-- **Continuous Prose + Docked Branches** — Write and read cleanly down the spine of your document while parallel continuations stay predictably anchored in a resizable bottom dock (no layout jumping when previewing lookaheads).
-- **1:1 Vertical Tree Map** — Time flows down (`↑/↓`), branches fan left-to-right (`←/→`), mirroring the docked `Branches` cards 1:1 with bidirectional hover sync. Stretch the Map sidebar past `250px` to unlock pan/zoom and a live preview bar right beside your writing.
-- **Click-Any-Word Alternatives** — Click any generated token to inspect its top-K probability distribution and fork a new branch from that exact word. Toggle **Odds** or **Loops** highlights (or hold `⌥ Option` to peek) to see where the model was uncertain or where 3× looping changed its mind.
-- **Live Lookahead Corridors** — Open the **Lookahead** rail (`]`) to preview multi-token continuations inline before committing. Hovering previews directly in your text; clicking branches immediately.
-- **Inspect Mode (`I`) — Built for Looped Models** — Explore a recursive next-word **Probability Tree**, watch next-token entropy collapse across **Loop Passes (`1 → 2 → 3`)**, tune contrastive **Loop Strength**, or run a side-by-side **Compare Loop Passes (`1× / 2× / 3× / 4×`)** race.
-- **Fast Local MLX Engine** — Single-GPU-worker prefix-shared KV+Conv cache (`PrefixCacheStore`), GPU-batched sibling streaming (~65–85 tok/s aggregate across 4 branches on M4 Max), and lossless raw token streaming.
-- **macOS HIG Ergonomics** — Persistent draggable splitters, right-click (and mobile long-press) context menus, 40-step Undo/Redo (`⌘Z` / `⇧⌘Z`), `⌘K` command palette, optional tactile audio feedback, and JSON document export/import.
-- **6 Real-World Design Systems** — **Braun** *(Industrial Hardware)*, **Paper** *(Archival Letterpress)*, **HyperCard** *(1-Bit Mac System 7)*, **Blueprint** *(Architectural Cyanotype)*, **Phosphor** *(P1 Green CRT)*, and **NERV** *(MAGI Tactical HUD)*.
-- **Mobile & Tablet Thin Client** — Run the model on your Mac and weave from an iPad or iPhone over LAN or Tailscale, with a thumb-zone bottom bar, swipeable branch cards, touch bottom sheets, pinch-zoom Map, and PWA Home Screen support.
+![Inky in Braun theme showing the vertical tree map, continuous writing column, docked parallel branches, and lookahead preview](docs/screenshots/hero-braun.png)
 
 ---
 
-## Views & Design Systems
+## Why Inky?
 
-### Inspect View — Probability Tree & Loop Pass Comparison
+- **Base models are a different creative instrument.** Chat models are trained to sound like polite assistants. Base models just continue whatever voice, genre, world, or structure you give them—making them sharper, stranger, and far more fun to write with when you have an interface built for branching instead of a chat box.
+- **Built to let you see inside a looped model.** `Inkling-2-Mini-Base` runs its middle layers in a **3× loop** before picking each word—essentially refining its predictions internally before committing to text. Inky surfaces that loop directly: you can watch uncertainty drop across passes, highlight words where looping changed the model's mind, or compare 1, 2, 3, and 4 passes side-by-side on the exact same prompt.
+- **Fast enough to stay in flow.** Runs natively on Apple Silicon via [MLX](https://github.com/ml-explore/mlx), generating 4 parallel branches at once (~70–85 tokens/sec total on an M4 Max) while reusing cached prefixes as you explore and backtrack.
 
-Watch how recurrent looping sharpens distributions (`6.2b → 6.0b → 4.3b`) and compares `1×` through `4×` passes side-by-side:
+---
 
-![Inky Inspect view showing Probability Tree, Loop Passes 1 to 3, and 4-lane Compare Loop Passes](docs/screenshots/inspect-loops.png)
+## What You Can Do
 
-### Design Systems
+### Write, branch, and backtrack effortlessly
+Press `⌘↵` anywhere to generate 4 parallel continuations. They appear side-by-side in the bottom **Branches** tray—mirroring the vertical **Map** on the left 1:1. Use `←` / `→` to scan branches, `↓` to step into one, and `↑` to climb back up without ever losing an earlier path.
 
-| Paper *(Letterpress · Odds Highlight)* | Blueprint *(Architectural Cyanotype)* |
+### Click any word to fork history
+Curious where the story would have gone if the model had picked a different word? Click any generated word to see the top runners-up with their probabilities and split off a new branch from that exact spot. Turn on **Odds** or **Loops** highlighting (or hold `⌥ Option` to peek) to spot surprising words or moments where 3× looping shifted the choice.
+
+### Preview what's coming with Lookahead
+Open the **Lookahead** panel (`]`) to see the most likely next phrases before you generate. Hover any candidate to preview it directly inline in your draft—zero layout jumping—and click to branch from it.
+
+### Peek inside the loop (`Inspect`)
+Switch to **Inspect** (`I`) to explore a multi-step next-word **Probability Tree**, watch entropy drop across **Pass 1 → Pass 2 → Pass 3**, dial **Loop Strength** up or down, or run a live 4-lane **Compare Loop Passes** race (`1×` vs `2×` vs `3×` vs `4×`).
+
+![Inky Inspect view comparing the Probability Tree, Loop Passes 1 to 3, and 4-lane Compare Loop Passes](docs/screenshots/inspect-loops.png)
+
+### Six distinct visual themes
+Switch themes anytime from the top bar or `⌘K`: **Braun** *(industrial hardware)*, **Paper** *(warm letterpress)*, **HyperCard** *(1-bit Classic Mac)*, **Blueprint** *(architectural cyanotype)*, **Phosphor** *(green CRT terminal)*, and **NERV** *(tactical dark HUD)*.
+
+| Paper *(with Odds highlighting)* | Blueprint *(Architectural Cyanotype)* |
 | :---: | :---: |
-| ![Paper theme with Odds highlight and Uncertainty sparkline](docs/screenshots/theme-paper.png) | ![Blueprint cyanotype theme with inline ghost lookahead](docs/screenshots/theme-blueprint.png) |
+| ![Inky in Paper theme with Odds word highlighting and uncertainty sparkline](docs/screenshots/theme-paper.png) | ![Inky in Blueprint theme with inline lookahead preview](docs/screenshots/theme-blueprint.png) |
 
-| HyperCard *(1-Bit Mac System 7)* | Mobile Thin Client *(iPhone 390×844)* |
+| HyperCard *(1-Bit Classic Mac)* | Mobile Thin Client *(iPhone 390×844)* |
 | :---: | :---: |
-| ![HyperCard 1-bit Classic Mac theme](docs/screenshots/theme-hypercard.png) | <img src="docs/screenshots/mobile-braun.png" width="320" alt="Inky mobile responsive view on 390x844 phone" /> |
+| ![Inky in HyperCard 1-bit Classic Mac theme](docs/screenshots/theme-hypercard.png) | <img src="docs/screenshots/mobile-braun.png" width="320" alt="Inky mobile view on a 390x844 phone screen" /> |
+
+### Write from your iPad or phone
+Run the model on your Mac and open Inky from an iPad or iPhone over local Wi-Fi or Tailscale with `./start.sh --network`. On smaller screens, Inky adapts into a thumb-friendly layout with swipeable branch cards, tap-to-fork bottom sheets, a pinch-zoom vertical Map, and iOS "Add to Home Screen" support.
 
 ---
 
-## Quickstart (Apple Silicon Mac)
+## Getting Started
 
 ### Requirements
 
-- **Apple Silicon Mac** (M1/M2/M3/M4) with **32 GB+ unified memory** recommended (~18–19 GB used by `Inkling-2-Mini-Base` NVFP4/MXFP8 weights + KV cache)
+- **Apple Silicon Mac** (M1/M2/M3/M4)
+- **32 GB+ unified memory recommended** (`Inkling-2-Mini-Base` uses ~18–19 GB in memory)
 - **Python 3.11+** and **Node.js 20+**
 
-### 1. Install Backend (MLX + FastAPI)
+### Install & Run
 
 ```bash
+git clone https://github.com/deepfates/inky.git
+cd inky
+
+# 1. Set up the local MLX backend
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt
-```
 
-> **Note:** `backend/requirements.txt` installs `mlx-lm` with native Metal `inkling2_loop` support so `thinkingmachines/Inkling-2-Mini-Base` loads directly without weight conversion.
-
-### 2. Build Frontend
-
-```bash
+# 2. Build the web interface
 cd ../frontend
 npm install
 npm run build
-```
 
-### 3. Launch Inky
-
-```bash
+# 3. Start Inky
 cd ..
 ./start.sh
 ```
 
-Open **`http://127.0.0.1:8765`** in your browser. On first launch, the backend downloads `thinkingmachines/Inkling-2-Mini-Base` (~19.6 GB) from Hugging Face to your local cache and keeps it warm in unified memory.
+Then open **[http://127.0.0.1:8765](http://127.0.0.1:8765)** in your browser.
 
-### Thin-Client Mode (iPad / iPhone over LAN or Tailscale)
+On first launch, Inky automatically downloads `thinkingmachines/Inkling-2-Mini-Base` (~19.6 GB) from Hugging Face to your local cache. Your documents are saved locally as plain JSON files in `backend/data/trees/` and can be exported or imported anytime from the Documents drawer.
 
-Run Inky on your Mac and connect from any tablet or phone on your local network or Tailscale tailnet:
+### Access from an iPad or iPhone (LAN / Tailscale)
 
 ```bash
 ./start.sh --network
 ```
 
-`start.sh --network` binds `0.0.0.0:8765` and prints your local LAN and Tailscale URLs. On iOS/iPadOS Safari, tap **Share → Add to Home Screen** for a full-screen standalone PWA experience.
+This binds to `0.0.0.0:8765` and prints your Mac's local network and Tailscale addresses so you can open Inky from another device.
 
-### Configuration (Environment Variables)
+### Environment Variables
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `INKLING_MODEL_ID` | `thinkingmachines/Inkling-2-Mini-Base` | Hugging Face repo ID or local snapshot path |
-| `PORT` | `8765` | HTTP server port |
-| `HOST` | `127.0.0.1` | Bind host (`0.0.0.0` via `./start.sh --network`) |
+| `INKLING_MODEL_ID` | `thinkingmachines/Inkling-2-Mini-Base` | Hugging Face model ID or local snapshot path |
+| `PORT` | `8765` | Server port |
+| `HOST` | `127.0.0.1` | Bind address (`0.0.0.0` when using `./start.sh --network`) |
 
 ---
 
@@ -102,55 +107,30 @@ Run Inky on your Mac and connect from any tablet or phone on your local network 
 
 | Shortcut | Action |
 | --- | --- |
-| `⌘↵` | Generate parallel branches from the current turn |
-| `←` / `→` | Select between visible child branches (or step siblings at a leaf) |
-| `↓` / `↑` | Step down into selected branch / step up to parent turn (remembers last branch) |
-| `1`–`9` | Jump directly into branch `1`–`9` |
-| `Shift + ←` / `→` | Step between sibling branches of the current turn |
-| `M` | Toggle full-screen **Map** view |
-| `I` | Toggle **Inspect** view (Probability Tree & Loop Passes) |
+| `⌘↵` | Generate parallel branches at the cursor |
+| `←` / `→` | Select between child branches (or step siblings at a leaf) |
+| `↓` / `↑` | Enter selected branch / step back up to parent |
+| `1`–`9` | Jump straight into branch `1`–`9` |
+| `Shift + ←` / `→` | Switch between sibling branches of the current turn |
+| `M` | Full-screen **Map** view |
+| `I` | **Inspect** view (Probability Tree & Loop Passes) |
 | `[` / `]` | Toggle **Map** sidebar / **Lookahead** panel |
-| `⌥` *(hold)* | Temporarily peek at **Odds** / **Loops** highlights |
-| `⌘Z` / `⇧⌘Z` | Undo / Redo tree edits, deletes, forks, and bookmarks |
-| `K` | Bookmark current turn |
-| `H` | Focus (hoist) subtree in Map |
-| `⌘K` | Command Palette (themes, font, audio, cache, navigation) |
-| `Esc` | Stop generation, close popovers/drawers, or return to **Write** view |
+| `⌥` *(hold)* | Temporarily peek at **Odds** or **Loops** highlights |
+| `⌘Z` / `⇧⌘Z` | Undo / Redo edits, deletes, forks, and bookmarks |
+| `K` / `H` | Bookmark current turn / Focus subtree in Map |
+| `⌘K` | Command Palette (themes, font, audio, navigation) |
+| `Esc` | Stop generating, close popovers, or return to **Write** |
+
+Right-click (or long-press on touchscreens) any branch card or Map bar for quick actions including copying the full story path, bookmarking, focusing a subtree, or deleting a branch.
 
 ---
 
-## Architecture
+## Under the Hood
 
-```
-inky/
-├── start.sh                    # Local & --network launcher
-├── backend/
-│   ├── engine.py               # MLX looped-model engine, batched sibling sampler,
-│   │                           # prefix-shared KV+Conv cache, Multi-PV lookahead,
-│   │                           # Pass 1→3 loop-diff KL, recursive probability cone
-│   ├── server.py               # FastAPI + SSE streaming on single MLX GPU worker thread
-│   ├── store.py                # Atomic JSON document persistence (backend/data/trees/)
-│   └── requirements.txt
-├── frontend/
-│   ├── index.html              # PWA-ready shell
-│   ├── public/                 # manifest.webmanifest + app icon
-│   └── src/
-│       ├── App.tsx             # Splitters, Undo/Redo, keyboard choreography, responsive shell
-│       ├── styles.css          # 6 semantic real-world design systems + responsive breakpoints
-│       ├── components/
-│       │   ├── LoomColumn.tsx        # Continuous prose + bottom-docked resizable Branches
-│       │   ├── VerticalMap.tsx       # Adaptive ResizeObserver vertical piano-roll tree + pinch-zoom
-│       │   ├── HorizonRail.tsx       # Live Multi-PV Lookahead corridors
-│       │   ├── ScopeView.tsx         # Probability Tree, Loop Passes 1→3, Compare Loop Passes
-│       │   ├── TokenHeatmapText.tsx  # Token highlight + click-to-fork Alternatives popover/sheet
-│       │   ├── SamplerBar.tsx        # Transport bar + presets + mobile settings sheet
-│       │   ├── ContextMenu.tsx       # macOS right-click / mobile long-press menu
-│       │   └── CommandPalette.tsx    # ⌘K palette
-│       └── utils/
-│           ├── tree.ts               # Layout engine, semantic token lens scales
-│           └── synthAudio.ts         # Optional subtle Web Audio tactile feedback
-└── docs/screenshots/
-```
+For anyone curious about how it's built:
+
+- **Backend (`backend/`)**: FastAPI + Server-Sent Events running on a dedicated single-thread MLX GPU worker. `engine.py` implements true batched parallel sibling generation, an LRU prefix-shared KV & convolutional state cache so backtracking and branching skip redundant prefill, lossless raw token streaming, batched multi-token lookahead, and per-token Pass 1 → Pass 3 KL divergence & contrastive loop steering.
+- **Frontend (`frontend/`)**: React 19 + TypeScript + Vite. Resizable persistent splitters, `ResizeObserver`-driven adaptive SVG tree map, 40-step Undo/Redo history, optional subtle Web Audio tactile feedback, and semantic CSS theming across 6 design systems.
 
 ---
 

@@ -40,10 +40,10 @@ def _safe_load_model() -> None:
     try:
         engine.load_model()
     except Exception as exc:
-        print(f"[inkling-loom] Failed to load model: {exc}", flush=True)
+        print(f"[inky] Failed to load model: {exc}", flush=True)
 
 
-app = FastAPI(title="Inkling Loom", lifespan=lifespan)
+app = FastAPI(title="Inky", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
