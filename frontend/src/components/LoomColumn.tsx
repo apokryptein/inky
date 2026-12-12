@@ -37,6 +37,8 @@ interface LoomColumnProps {
   syncedHoverId: string | null;
   onHoverNode: (nodeId: string | null) => void;
   lastGenStats: {
+    parentId?: string;
+    childIds?: string[];
     tokensPerSec?: number;
     cachedTokens?: number;
     promptTokens?: number;
@@ -92,6 +94,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
   const [swipeAnim, setSwipeAnim] = useState<"left" | "right" | null>(null);
   const [mobileCardIdx, setMobileCardIdx] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const proseScrollRef = useRef<HTMLDivElement>(null);
   const takeCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const takesRowRef = useRef<HTMLDivElement>(null);
   const cardLongPressRef = useRef<number | null>(null);
@@ -106,6 +109,16 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
     setMobileCardIdx(0);
     if (takesRowRef.current) takesRowRef.current.scrollLeft = 0;
   }, [activeNode?.id]);
+
+  // Keep the trailing edge of the active turn visible right above docked Branches
+  const childCount = activeNode?.children.length ?? 0;
+  useEffect(() => {
+    const el = proseScrollRef.current;
+    if (!el || editingNodeId) return;
+    requestAnimationFrame(() => {
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    });
+  }, [activeNode?.id, childCount, hoveredHorizon?.tokenId, editingNodeId]);
 
   const stepSibling = (dir: -1 | 1) => {
     if (siblings.length <= 1 || sibIdx < 0) return;
@@ -316,9 +329,12 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
         </div>
 
         <div className="loom-whisper-right">
-          {lastGenStats?.tokensPerSec && (
-            <span className="whisper-stat">{lastGenStats.tokensPerSec} tok/s</span>
-          )}
+          {lastGenStats?.tokensPerSec &&
+            activeNode &&
+            (lastGenStats.parentId === activeNode.id ||
+              lastGenStats.childIds?.includes(activeNode.id)) && (
+              <span className="whisper-stat">{lastGenStats.tokensPerSec} tok/s</span>
+            )}
           {activeNode && (
             <button
               className={`btn-ghost btn-xs ${activeNode.bookmarked ? "is-bookmarked" : ""}`}
@@ -394,6 +410,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
 
       {/* Seamless vertical reading & editing column (swipe ←/→ on touch to flip sibling takes) */}
       <div
+        ref={proseScrollRef}
         className="loom-scroll"
         onTouchStart={handleProseTouchStart}
         onTouchMove={handleProseTouchMove}
@@ -577,9 +594,11 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
               ) : (
                 <div className="spine-seam-bar">
                   <span className="seam-hint">
-                    {childrenNodes.length === 0
-                      ? "Press ⌘↵ to branch · click any word for alternatives"
-                      : "Click any word for alternatives · double-click to edit"}
+                    {activeTokens.length > 0
+                      ? childrenNodes.length === 0
+                        ? "Press ⌘↵ to branch · click any word for alternatives"
+                        : "Click any word for alternatives · double-click to edit"
+                      : "Double-click to edit · press ⌘↵ to branch"}
                   </span>
 
                   <div className="seam-quick-btns">
@@ -727,6 +746,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                         node={child}
                         lens={lens}
                         interactive={true}
+                        trimLeadingSpace={true}
                         onForkAtToken={onForkAtToken}
                         isGenerating={isGenerating}
                       />

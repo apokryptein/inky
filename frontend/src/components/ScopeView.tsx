@@ -384,7 +384,16 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
                 )}
               </div>
               <div className="race-lane-body">
-                {lane.text || (
+                {lane.text ? (
+                  <>
+                    {lane.text.replace(/^ /, "").replace(/<\|endoftext\|>/g, "")}
+                    {lane.text.includes("<|endoftext|>") && (
+                      <span className="eos-badge" title="<|endoftext|>">
+                        END
+                      </span>
+                    )}
+                  </>
+                ) : (
                   <span className="race-placeholder">
                     Generate side-by-side continuations at 1, 2, 3, and 4 loop passes from your current cursor.
                   </span>

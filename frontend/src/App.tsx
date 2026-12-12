@@ -107,6 +107,8 @@ export default function App() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [streamingNodeIds, setStreamingNodeIds] = useState<Set<string>>(new Set());
   const [lastGenStats, setLastGenStats] = useState<{
+    parentId?: string;
+    childIds?: string[];
     tokensPerSec?: number;
     cachedTokens?: number;
     promptTokens?: number;
@@ -542,6 +544,8 @@ export default function App() {
             onMeta: (meta) => {
               setLastGenStats((prev) => ({
                 ...prev,
+                parentId: parentNodeId,
+                childIds: newIds,
                 promptTokens: meta.promptTokens,
                 cachedTokens: meta.cachedTokens,
                 prefillMs: meta.prefillMs,

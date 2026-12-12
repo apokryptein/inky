@@ -11,6 +11,7 @@ interface TokenHeatmapTextProps {
   node: LoomNode;
   lens: LensMode;
   interactive?: boolean;
+  trimLeadingSpace?: boolean;
   externalHighlightIdx?: number | null;
   externalOpenIdx?: number | null;
   onClearExternalOpen?: () => void;
@@ -18,10 +19,13 @@ interface TokenHeatmapTextProps {
   isGenerating?: boolean;
 }
 
+const SPECIAL_TOKEN_RE = /^<\|[^|]+\|>$/;
+
 export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
   node,
   lens,
   interactive = true,
+  trimLeadingSpace = false,
   externalHighlightIdx = null,
   externalOpenIdx = null,
   onClearExternalOpen,
@@ -65,7 +69,8 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
   }, [selectedIdx]);
 
   if (!node.tokens || node.tokens.length === 0) {
-    return <span className="plain-node-text">{node.text}</span>;
+    const plain = trimLeadingSpace ? node.text.replace(/^ /, "") : node.text;
+    return <span className="plain-node-text">{plain}</span>;
   }
 
   const hoveredToken: TokenSpan | null =
@@ -123,7 +128,15 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
               }
             }}
           >
-            {tok.text}
+            {SPECIAL_TOKEN_RE.test(tok.text.trim()) ? (
+              <span className="eos-badge" title={tok.text}>
+                END
+              </span>
+            ) : idx === 0 && trimLeadingSpace ? (
+              tok.text.replace(/^ /, "")
+            ) : (
+              tok.text
+            )}
           </span>
         );
       })}

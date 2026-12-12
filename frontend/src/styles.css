@@ -1565,9 +1565,9 @@ button {
 
 .take-card {
   position: relative;
-  flex: 1 0 228px;
+  flex: 1 0 204px;
   max-width: 360px;
-  min-width: 228px;
+  min-width: 204px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -4237,4 +4237,24 @@ button {
 .btn-primary:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+/* Clean EOS badge instead of raw <|endoftext|> */
+.eos-badge {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  vertical-align: middle;
+  color: var(--text-dim);
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+}
+
+[data-theme="braun"] .steer-box input[type="range"] {
+  accent-color: var(--accent);
 }
