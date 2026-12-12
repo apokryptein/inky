@@ -1,0 +1,17 @@
+{
+  "name": "Inky — Branching Base-Model Studio",
+  "short_name": "Inky",
+  "description": "Local MLX branching writer & loop-pass studio for base models",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#d9d8d2",
+  "theme_color": "#d9d8d2",
+  "icons": [
+    {
+      "src": "/inky-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+# Python / virtualenvs
+backend/.venv/
+backend/__pycache__/
+**/__pycache__/
+*.py[cod]
+
+# Local user documents / looms (never commit private writing!)
+backend/data/
+
+# Node / frontend build artifacts
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# OS & editor junk
+.DS_Store
+*.swp
+.vscode/
+.idea/
