@@ -5,6 +5,7 @@ import type { SamplerConfig } from "../types";
 interface SamplerBarProps {
   sampler: SamplerConfig;
   isGenerating: boolean;
+  modelReady?: boolean;
   onChange: (next: SamplerConfig) => void;
   onSprout: () => void;
   onStop: () => void;
@@ -32,6 +33,7 @@ const PRESETS: { name: string; patch: Partial<SamplerConfig> }[] = [
 export const SamplerBar: React.FC<SamplerBarProps> = ({
   sampler,
   isGenerating,
+  modelReady = true,
   onChange,
   onSprout,
   onStop,
@@ -50,8 +52,13 @@ export const SamplerBar: React.FC<SamplerBarProps> = ({
             <Square size={12} /> Stop <kbd>Esc</kbd>
           </button>
         ) : (
-          <button className="btn-primary btn-sm" onClick={onSprout}>
-            <GitBranch size={13} /> Branch <kbd>⌘↵</kbd>
+          <button
+            className="btn-primary btn-sm"
+            disabled={!modelReady}
+            onClick={onSprout}
+            title={modelReady ? "Generate parallel branches (⌘↵)" : "Waiting for model to finish loading…"}
+          >
+            <GitBranch size={13} /> {modelReady ? "Branch" : "Loading…"} {modelReady && <kbd>⌘↵</kbd>}
           </button>
         )}
 

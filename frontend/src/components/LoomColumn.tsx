@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  ArrowUp,
   Bookmark,
   Check,
   ChevronLeft,
@@ -87,9 +88,77 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
     const saved = Number(localStorage.getItem("inky_branches_height"));
     return saved >= 145 && saved <= 480 ? saved : 252;
   });
+  const [swipeDragX, setSwipeDragX] = useState(0);
+  const [swipeAnim, setSwipeAnim] = useState<"left" | "right" | null>(null);
+  const [mobileCardIdx, setMobileCardIdx] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const takeCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const takesRowRef = useRef<HTMLDivElement>(null);
   const cardLongPressRef = useRef<number | null>(null);
+  const proseTouchRef = useRef<{ x: number; y: number; active: boolean; locked: "h" | "v" | null }>({
+    x: 0,
+    y: 0,
+    active: false,
+    locked: null,
+  });
+
+  useEffect(() => {
+    setMobileCardIdx(0);
+    if (takesRowRef.current) takesRowRef.current.scrollLeft = 0;
+  }, [activeNode?.id]);
+
+  const stepSibling = (dir: -1 | 1) => {
+    if (siblings.length <= 1 || sibIdx < 0) return;
+    setSwipeAnim(dir > 0 ? "left" : "right");
+    window.setTimeout(() => setSwipeAnim(null), 220);
+    onSelectNode(siblings[(sibIdx + dir + siblings.length) % siblings.length]);
+  };
+
+  const handleProseTouchStart = (e: React.TouchEvent) => {
+    if (siblings.length <= 1 || e.touches.length !== 1 || editingNodeId) return;
+    const t = e.touches[0];
+    proseTouchRef.current = { x: t.clientX, y: t.clientY, active: true, locked: null };
+  };
+
+  const handleProseTouchMove = (e: React.TouchEvent) => {
+    const st = proseTouchRef.current;
+    if (!st.active || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - st.x;
+    const dy = t.clientY - st.y;
+    if (!st.locked) {
+      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+        st.locked = "h";
+      } else if (Math.abs(dy) > 12) {
+        st.locked = "v";
+      }
+    }
+    if (st.locked === "h") {
+      setSwipeDragX(Math.max(-48, Math.min(48, dx * 0.28)));
+    }
+  };
+
+  const handleProseTouchEnd = (e: React.TouchEvent) => {
+    const st = proseTouchRef.current;
+    if (!st.active) return;
+    const dx = (e.changedTouches[0]?.clientX ?? st.x) - st.x;
+    const wasH = st.locked === "h";
+    proseTouchRef.current = { x: 0, y: 0, active: false, locked: null };
+    setSwipeDragX(0);
+    if (wasH && Math.abs(dx) > 54) {
+      stepSibling(dx < 0 ? 1 : -1);
+    }
+  };
+
+  const handleTakesRowScroll = () => {
+    const el = takesRowRef.current;
+    if (!el || childrenNodes.length === 0) return;
+    const firstCard = el.querySelector<HTMLElement>(".take-card");
+    if (!firstCard) return;
+    const step = firstCard.offsetWidth + 8;
+    const idx = Math.max(0, Math.min(childrenNodes.length - 1, Math.round(el.scrollLeft / step)));
+    setMobileCardIdx(idx);
+  };
 
   useEffect(() => {
     localStorage.setItem("inky_branches_height", String(Math.round(dockHeight)));
@@ -176,18 +245,60 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
 
   return (
     <div className="loom-col">
-      {/* Subtle location bar */}
+      {/* Turn location bar: Parent back + Turn # + Current turn's sibling switcher */}
       <div className="loom-whisper-bar">
         <div className="loom-whisper-path">
-          <span>
+          {parentNode && (
+            <button
+              className="whisper-back-btn"
+              onClick={() => onSelectNode(parentNode.id)}
+              title="Back to parent turn (↑)"
+            >
+              <ArrowUp size={12} />
+            </button>
+          )}
+          <span className="whisper-turn-label">
             {lineage.length <= 1 ? "Start" : `Turn ${lineage.length - 1}`}
           </span>
+
+          {siblings.length > 1 && activeNode && (
+            <div className="sibling-pager" title="Switch between sibling versions of this turn (Shift+←/→)">
+              <button
+                className="pager-arrow"
+                onClick={() => stepSibling(-1)}
+                title="Previous version of this turn"
+              >
+                <ChevronLeft size={12} />
+              </button>
+              <div className="pager-dots">
+                {siblings.map((sid, i) => (
+                  <button
+                    key={sid}
+                    className={`pager-dot ${sid === activeNode.id ? "active" : ""}`}
+                    onClick={() => onSelectNode(sid)}
+                    title={`Version ${i + 1} of ${siblings.length}`}
+                  />
+                ))}
+              </div>
+              <button
+                className="pager-arrow"
+                onClick={() => stepSibling(1)}
+                title="Next version of this turn"
+              >
+                <ChevronRight size={12} />
+              </button>
+              <span className="pager-label">
+                {sibIdx + 1} of {siblings.length}
+              </span>
+            </div>
+          )}
+
           {activeNode?.meta?.numPasses && activeNode.meta.numPasses !== 3 && (
-            <span className="whisper-tag">{activeNode.meta.numPasses} passes</span>
+            <span className="whisper-tag">{activeNode.meta.numPasses}×</span>
           )}
           {activeNode?.meta?.loopAlpha && Math.abs(activeNode.meta.loopAlpha) > 0.01 ? (
             <span className="whisper-tag">
-              Loop strength {activeNode.meta.loopAlpha > 0 ? `+${activeNode.meta.loopAlpha.toFixed(1)}` : activeNode.meta.loopAlpha.toFixed(1)}
+              Strength {activeNode.meta.loopAlpha > 0 ? `+${activeNode.meta.loopAlpha.toFixed(1)}` : activeNode.meta.loopAlpha.toFixed(1)}
             </span>
           ) : null}
           {lens === "loop" &&
@@ -199,7 +310,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                 disabled={loopDiffLoading}
                 onClick={() => onAnalyzeLoopDiff(activeNode.id)}
               >
-                {loopDiffLoading ? "Comparing passes…" : "Measure loop impact"}
+                {loopDiffLoading ? "Comparing…" : "Measure loop impact"}
               </button>
             )}
         </div>
@@ -281,11 +392,29 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
         </div>
       )}
 
-      {/* Seamless vertical reading & editing column */}
-      <div className="loom-scroll">
+      {/* Seamless vertical reading & editing column (swipe ←/→ on touch to flip sibling takes) */}
+      <div
+        className="loom-scroll"
+        onTouchStart={handleProseTouchStart}
+        onTouchMove={handleProseTouchMove}
+        onTouchEnd={handleProseTouchEnd}
+        onTouchCancel={handleProseTouchEnd}
+      >
         <div
           key={activeNode?.id}
-          className={`loom-spine ${serifFont ? "font-serif" : "font-mono"}`}
+          className={[
+            "loom-spine",
+            serifFont ? "font-serif" : "font-mono",
+            swipeAnim === "left" ? "swipe-in-left" : "",
+            swipeAnim === "right" ? "swipe-in-right" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          style={
+            swipeDragX !== 0
+              ? { transform: `translateX(${swipeDragX}px)`, transition: "none" }
+              : undefined
+          }
         >
           {lineage.map((node, idx) => {
             const isActive = node.id === tree.activeNodeId;
@@ -447,47 +576,11 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                 </div>
               ) : (
                 <div className="spine-seam-bar">
-                  {siblings.length > 1 ? (
-                    <div className="sibling-pager">
-                      <button
-                        className="pager-arrow"
-                        onClick={() =>
-                          onSelectNode(
-                            siblings[(sibIdx - 1 + siblings.length) % siblings.length]
-                          )
-                        }
-                        title="Previous branch (←)"
-                      >
-                        <ChevronLeft size={13} />
-                      </button>
-                      <div className="pager-dots">
-                        {siblings.map((sid, i) => (
-                          <button
-                            key={sid}
-                            className={`pager-dot ${sid === activeNode.id ? "active" : ""}`}
-                            onClick={() => onSelectNode(sid)}
-                            title={`Branch ${i + 1} of ${siblings.length}`}
-                          />
-                        ))}
-                      </div>
-                      <button
-                        className="pager-arrow"
-                        onClick={() =>
-                          onSelectNode(siblings[(sibIdx + 1) % siblings.length])
-                        }
-                        title="Next branch (→)"
-                      >
-                        <ChevronRight size={13} />
-                      </button>
-                      <span className="pager-label">
-                        {sibIdx + 1} of {siblings.length}
-                      </span>
-                    </div>
-                  ) : (
-                    <span className="seam-hint">
-                      Double-click to edit · click any word for alternatives
-                    </span>
-                  )}
+                  <span className="seam-hint">
+                    {childrenNodes.length === 0
+                      ? "Press ⌘↵ to branch · click any word for alternatives"
+                      : "Click any word for alternatives · double-click to edit"}
+                  </span>
 
                   <div className="seam-quick-btns">
                     <button
@@ -534,12 +627,19 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                   <Trash2 size={10} /> Remove {emptyChildrenCount} empty
                 </button>
               )}
+              <span className="takes-mobile-pager">
+                {mobileCardIdx + 1} / {childrenNodes.length}
+              </span>
               <span className="takes-hint">
                 ←/→ select · ↓ enter · 1–{Math.min(9, childrenNodes.length)} jump
               </span>
             </div>
 
-            <div className="takes-row">
+            <div
+              ref={takesRowRef}
+              className="takes-row"
+              onScroll={handleTakesRowScroll}
+            >
               {childrenNodes.map((child, idx) => {
                 const isStreaming = streamingNodeIds.has(child.id);
                 const isDownTarget = nextDownTargetId === child.id;

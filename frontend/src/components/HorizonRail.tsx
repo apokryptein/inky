@@ -151,7 +151,8 @@ export const HorizonRail: React.FC<HorizonRailProps> = ({
       </div>
 
       <div className="horizon-foot">
-        Hover to preview in text · click to branch
+        <span className="hover-only">Hover to preview in text · click to branch</span>
+        <span className="touch-only">Tap any continuation to branch from here</span>
       </div>
     </aside>
   );

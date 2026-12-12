@@ -4,11 +4,13 @@ import {
   Command,
   Compass,
   Download,
+  FileText,
   FolderOpen,
   Layers,
   Map as MapIcon,
   PanelLeft,
   PanelRight,
+  Pencil,
   Plus,
   RefreshCw,
   Trash2,
@@ -96,6 +98,9 @@ export default function App() {
   const [hoistRootId, setHoistRootId] = useState<string | null>(null);
   const [showTreeDrawer, setShowTreeDrawer] = useState(false);
   const [newLoomTitle, setNewLoomTitle] = useState("");
+  const [renamingTreeId, setRenamingTreeId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [serverOffline, setServerOffline] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
   // Generation & live telemetry state
@@ -192,15 +197,18 @@ export default function App() {
     }, 4500);
   }, []);
 
-  // Poll model status
+  // Poll model status & track thin-client connection health
   useEffect(() => {
     let alive = true;
     const poll = async () => {
       try {
         const s = await fetchStatus();
-        if (alive) setStatus(s);
+        if (alive) {
+          setStatus(s);
+          setServerOffline(false);
+        }
       } catch {
-        // booting
+        if (alive) setServerOffline(true);
       }
     };
     poll();
@@ -211,18 +219,28 @@ export default function App() {
     };
   }, [status?.status]);
 
-  // Initial tree load
+  // Remember last opened document across reloads / PWA resumes
+  useEffect(() => {
+    if (tree?.id) {
+      localStorage.setItem("inky_last_tree_id", tree.id);
+    }
+  }, [tree?.id]);
+
+  // Initial tree load (prefer last-opened document)
   useEffect(() => {
     (async () => {
       try {
         const res = await listTrees();
         setTrees(res.trees);
-        const firstId = res.initialTreeId || res.trees[0]?.id;
+        const savedId = localStorage.getItem("inky_last_tree_id");
+        const hasSaved = savedId && res.trees.some((t) => t.id === savedId);
+        const firstId = (hasSaved ? savedId : null) || res.initialTreeId || res.trees[0]?.id;
         if (firstId) {
           setTree(await getTree(firstId));
         }
       } catch (err) {
-        showToast(`Could not connect to loom server: ${(err as Error).message}`);
+        setServerOffline(true);
+        showToast(`Could not connect to Inky server: ${(err as Error).message}`);
       }
     })();
   }, [showToast]);
@@ -993,6 +1011,37 @@ export default function App() {
     showToast("Deleted loom");
   };
 
+  const handleRenameTree = async (treeId: string, nextTitleRaw: string) => {
+    const nextTitle = nextTitleRaw.trim();
+    setRenamingTreeId(null);
+    if (!nextTitle) return;
+    if (tree?.id === treeId) {
+      const updated = { ...tree, title: nextTitle };
+      setTree(updated);
+      await saveTree(updated);
+    } else {
+      const loaded = await getTree(treeId);
+      await saveTree({ ...loaded, title: nextTitle });
+    }
+    const res = await listTrees();
+    setTrees(res.trees);
+    showToast(`Renamed to "${nextTitle}"`);
+  };
+
+  const handleExportMarkdown = () => {
+    if (!tree) return;
+    const full = getLineageText(tree, tree.activeNodeId);
+    const md = `# ${tree.title}\n\n${full}\n`;
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${tree.title.replace(/[^a-z0-9-_]+/gi, "_").toLowerCase()}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("Exported Markdown");
+  };
+
   const handleExportJson = () => {
     if (!tree) return;
     const blob = new Blob([JSON.stringify(tree, null, 2)], { type: "application/json" });
@@ -1342,6 +1391,17 @@ export default function App() {
       { id: "bookmark", label: "Toggle Bookmark", shortcut: "K", action: () => tree && handleToggleBookmark(tree.activeNodeId) },
       { id: "prune-empty", label: "Remove Empty Branches", hint: "Clean up any 0-token placeholder nodes", action: () => handlePruneEmpty() },
       { id: "open-drawer", label: "Documents / New Document…", action: () => setShowTreeDrawer(true) },
+      {
+        id: "rename-doc",
+        label: "Rename Current Document…",
+        action: () => {
+          if (!tree) return;
+          setShowTreeDrawer(true);
+          setRenamingTreeId(tree.id);
+          setRenameDraft(tree.title);
+        },
+      },
+      { id: "export-md", label: "Export Story as Markdown (.md)", hint: "Clean prose from Start to current turn", action: handleExportMarkdown },
       { id: "export", label: "Export Document JSON", action: handleExportJson },
       { id: "clear-kv", label: "Clear Model Prefix Cache", action: () => clearPrefixCache().then(setStatus) },
     ],
@@ -1526,6 +1586,28 @@ export default function App() {
         </div>
       </header>
 
+      {/* Calm first-run / connection status banner (hidden once ready) */}
+      {(serverOffline || status?.status === "loading" || status?.status === "error") && (
+        <div className={`system-banner ${status?.status === "error" || serverOffline ? "is-warn" : ""}`}>
+          <Activity size={13} className={status?.status === "loading" ? "spin" : ""} />
+          <span>
+            {serverOffline
+              ? "Reconnecting to Inky server…"
+              : status?.status === "loading"
+                ? `Loading ${status.modelId || "model"} into unified memory… (first launch downloads ~19.6 GB)`
+                : `Model load error: ${status?.error || "unknown error"}`}
+          </span>
+          {status?.status === "error" && (
+            <button
+              className="btn-secondary btn-xs"
+              onClick={() => triggerModelLoad().then(setStatus)}
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Main Viewport */}
       <main className="workspace">
         {!tree ? (
@@ -1695,6 +1777,7 @@ export default function App() {
         <SamplerBar
           sampler={sampler}
           isGenerating={isGenerating}
+          modelReady={!serverOffline && status?.status === "ready"}
           onChange={setSampler}
           onSprout={() => handleSprout()}
           onStop={handleStop}
@@ -1762,7 +1845,10 @@ export default function App() {
                 <span>Documents</span>
               </div>
               <div style={{ display: "flex", gap: 4 }}>
-                <button className="btn-ghost btn-xs" onClick={handleExportJson} title="Export JSON">
+                <button className="btn-ghost btn-xs" onClick={handleExportMarkdown} title="Export current story as Markdown (.md)">
+                  <FileText size={13} />
+                </button>
+                <button className="btn-ghost btn-xs" onClick={handleExportJson} title="Export full tree as JSON">
                   <Download size={13} />
                 </button>
                 <label className="btn-ghost btn-xs import-label" title="Import JSON">
@@ -1798,31 +1884,68 @@ export default function App() {
             </form>
 
             <div className="drawer-list">
-              {trees.map((t) => (
-                <div
-                  key={t.id}
-                  className={`drawer-item ${tree?.id === t.id ? "active" : ""}`}
-                  onClick={() => handleOpenTree(t.id)}
-                >
-                  <div className="drawer-item-top">
-                    <span className="drawer-item-title">{t.title}</span>
-                    <span className="drawer-item-count">
-                      {t.nodeCount} {t.nodeCount === 1 ? "node" : "nodes"}
-                    </span>
-                  </div>
-                  <div className="drawer-item-preview">{t.preview || "(empty root)"}</div>
-                  <button
-                    className="drawer-delete"
-                    title="Delete loom"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDeleteTree(t.id);
+              {trees.map((t) => {
+                const isRenaming = renamingTreeId === t.id;
+                return (
+                  <div
+                    key={t.id}
+                    className={`drawer-item ${tree?.id === t.id ? "active" : ""}`}
+                    onClick={() => {
+                      if (!isRenaming) handleOpenTree(t.id);
                     }}
                   >
-                    <Trash2 size={12} />
-                  </button>
-                </div>
-              ))}
+                    <div className="drawer-item-top">
+                      {isRenaming ? (
+                        <input
+                          className="drawer-rename-input"
+                          value={renameDraft}
+                          autoFocus
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onBlur={() => handleRenameTree(t.id, renameDraft)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handleRenameTree(t.id, renameDraft);
+                            } else if (e.key === "Escape") {
+                              setRenamingTreeId(null);
+                            }
+                          }}
+                        />
+                      ) : (
+                        <span className="drawer-item-title">{t.title}</span>
+                      )}
+                      <span className="drawer-item-count">
+                        {t.nodeCount} {t.nodeCount === 1 ? "node" : "nodes"}
+                      </span>
+                    </div>
+                    <div className="drawer-item-preview">{t.preview || "(empty root)"}</div>
+                    <div className="drawer-item-actions">
+                      <button
+                        className="drawer-action-btn"
+                        title="Rename document"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRenamingTreeId(t.id);
+                          setRenameDraft(t.title);
+                        }}
+                      >
+                        <Pencil size={11} />
+                      </button>
+                      <button
+                        className="drawer-action-btn danger"
+                        title="Delete document"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteTree(t.id);
+                        }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

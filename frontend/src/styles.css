@@ -3817,7 +3817,8 @@ button {
 /* Mobile-only elements hidden on desktop */
 .sampler-mobile-summary,
 .sampler-mobile-sliders,
-.mobile-nav-bar {
+.mobile-nav-bar,
+.takes-mobile-pager {
   display: none;
 }
 
@@ -4067,4 +4068,173 @@ button {
     flex-wrap: wrap;
     gap: 6px;
   }
+
+  /* Prevent iOS Safari auto-zoom on form focus */
+  .inline-textarea,
+  .inline-append-input,
+  .drawer-new-input,
+  .drawer-rename-input,
+  .palette-input {
+    font-size: 16px !important;
+  }
+
+  .loom-whisper-bar {
+    height: 36px;
+    min-height: 36px;
+  }
+
+  .pager-dots {
+    display: none;
+  }
+
+  .takes-mobile-pager {
+    display: inline-flex;
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-muted);
+    background: var(--surface-tint);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 999px;
+  }
+}
+
+/* --- Turn Header Back Button, Directional Swipe & System Status Banner --- */
+.whisper-back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.whisper-back-btn:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.whisper-turn-label {
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.loom-whisper-bar .sibling-pager {
+  margin-left: 4px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+
+.loom-whisper-bar .pager-arrow {
+  width: 20px;
+  height: 20px;
+}
+
+.loom-spine.swipe-in-left {
+  animation: swipeInLeft 190ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.loom-spine.swipe-in-right {
+  animation: swipeInRight 190ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes swipeInLeft {
+  from { opacity: 0.55; transform: translateX(24px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes swipeInRight {
+  from { opacity: 0.55; transform: translateX(-24px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* System model-loading / reconnect status banner */
+.system-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 14px;
+  font-size: 12px;
+  background: var(--accent-soft);
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  z-index: 19;
+}
+
+.system-banner.is-warn {
+  background: var(--sig-low-soft);
+  color: var(--sig-low-fg);
+}
+
+/* Documents drawer inline rename & actions */
+.drawer-item {
+  padding-right: 54px;
+}
+
+.drawer-item-actions {
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.drawer-action-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-dim);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.drawer-action-btn:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.drawer-action-btn.danger:hover {
+  color: var(--sig-low);
+}
+
+.drawer-rename-input {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  color: var(--text);
+  padding: 2px 6px;
+  font-size: 12.5px;
+  outline: none;
+}
+
+/* Touch-honest Lookahead footer */
+.touch-only {
+  display: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .hover-only {
+    display: none;
+  }
+  .touch-only {
+    display: inline;
+  }
+}
+
+.btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
