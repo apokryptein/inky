@@ -13,6 +13,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
   Upload,
   X,
@@ -1455,7 +1456,7 @@ export default function App() {
       { id: "undo", label: "Undo", shortcut: modKey("Z"), action: handleUndo },
       { id: "redo", label: "Redo", shortcut: shiftModKey("Z"), action: handleRedo },
       { id: "reset-layout", label: "Reset Panel Widths", action: () => { setMapWidth(176); setHorizonWidth(296); } },
-      { id: "font", label: serifFont ? "Switch to Monospace Font" : "Switch to Serif Font", action: () => setSerifFont((v) => !v) },
+      { id: "font", label: serifFont ? "Use Monospace Prose" : "Use Theme Default Prose", action: () => setSerifFont((v) => !v) },
       { id: "audio", label: audioOn ? "Mute Interface Sounds" : "Enable Subtle Interface Sounds", action: toggleAudio },
       { id: "hoist", label: hoistRootId ? "Show Full Tree" : "Focus Current Subtree", shortcut: "H", action: () => tree && handleToggleHoist(tree.activeNodeId) },
       { id: "bookmark", label: "Toggle Bookmark", shortcut: "K", action: () => tree && handleToggleBookmark(tree.activeNodeId) },
@@ -1659,9 +1660,11 @@ export default function App() {
           <button
             className="cmdk-btn"
             onClick={() => setPaletteOpen(true)}
-            title={`Commands & Preferences (${modKey("K")})`}
+            title={isMobile ? "Search passages, bookmarks, or commands" : `Commands & Search (${modKey("K")} or /)`}
           >
-            {IS_APPLE ? (
+            {isMobile ? (
+              <Search size={14} />
+            ) : IS_APPLE ? (
               <>
                 <Command size={12} />
                 <span>K</span>
@@ -1746,6 +1749,13 @@ export default function App() {
               loopControl={canLoopControl}
               defaultNumPasses={defaultNumPasses}
               loopDiffLoading={loopDiffLoading}
+              onCycleLens={() =>
+                setLens((cur) => {
+                  if (cur === "clean") return "surprise";
+                  if (cur === "surprise") return canLoopControl ? "loop" : "clean";
+                  return "clean";
+                })
+              }
               serifFont={serifFont}
               isGenerating={isGenerating}
               streamingNodeIds={streamingNodeIds}

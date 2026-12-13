@@ -3,8 +3,10 @@ import {
   ArrowUp,
   Bookmark,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   GitBranch,
   Plus,
   Trash2,
@@ -32,6 +34,7 @@ interface LoomColumnProps {
   loopControl?: boolean;
   defaultNumPasses?: number;
   loopDiffLoading: boolean;
+  onCycleLens?: () => void;
   serifFont: boolean;
   isGenerating: boolean;
   streamingNodeIds: Set<string>;
@@ -66,6 +69,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
   loopControl = true,
   defaultNumPasses = 3,
   loopDiffLoading,
+  onCycleLens,
   serifFont,
   isGenerating,
   streamingNodeIds,
@@ -98,6 +102,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
   const [swipeDragX, setSwipeDragX] = useState(0);
   const [swipeAnim, setSwipeAnim] = useState<"left" | "right" | null>(null);
   const [mobileCardIdx, setMobileCardIdx] = useState(0);
+  const [branchesCollapsed, setBranchesCollapsed] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const appendTextareaRef = useRef<HTMLTextAreaElement>(null);
   const proseScrollRef = useRef<HTMLDivElement>(null);
@@ -349,6 +354,15 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
               lastGenStats.childIds?.includes(activeNode.id)) && (
               <span className="whisper-stat">{lastGenStats.tokensPerSec} tok/s</span>
             )}
+          {onCycleLens && (
+            <button
+              className={`mobile-lens-cycle ${lens !== "clean" ? "active" : ""} ${lens === "loop" ? "is-loop" : ""}`}
+              onClick={onCycleLens}
+              title="Cycle word highlighting"
+            >
+              {lens === "clean" ? "Odds" : lens === "surprise" ? "Odds ●" : "Loops ●"}
+            </button>
+          )}
           {activeNode && (
             <button
               className={`btn-ghost btn-xs ${activeNode.bookmarked ? "is-bookmarked" : ""}`}
@@ -665,10 +679,22 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
             onDoubleClick={() => setDockHeight(252)}
             title="Drag to resize Branches area · double-click to reset"
           />
-          <div className="takes-dock" style={{ height: dockHeight }}>
+          <div
+            className={`takes-dock ${branchesCollapsed ? "is-collapsed" : ""}`}
+            style={{ height: branchesCollapsed ? undefined : dockHeight }}
+          >
             <div className="takes-header">
-              <GitBranch size={12} />
-              <span>Branches ({childrenNodes.length})</span>
+              <button
+                className="takes-collapse-trigger"
+                onClick={() => setBranchesCollapsed((v) => !v)}
+                title={branchesCollapsed ? "Show branches" : "Hide branches"}
+              >
+                <GitBranch size={12} />
+                <span>Branches ({childrenNodes.length})</span>
+                <span className="takes-collapse-ico">
+                  {branchesCollapsed ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                </span>
+              </button>
               {emptyChildrenCount > 0 && activeNode && (
                 <button
                   className="sweep-empty-btn"
@@ -678,19 +704,22 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                   <Trash2 size={10} /> Remove {emptyChildrenCount} empty
                 </button>
               )}
-              <span className="takes-mobile-pager">
-                {mobileCardIdx + 1} / {childrenNodes.length}
-              </span>
+              {!branchesCollapsed && (
+                <span className="takes-mobile-pager">
+                  {mobileCardIdx + 1} / {childrenNodes.length}
+                </span>
+              )}
               <span className="takes-hint">
                 ←/→ select · ↓ enter · 1–{Math.min(9, childrenNodes.length)} jump
               </span>
             </div>
 
-            <div
-              ref={takesRowRef}
-              className="takes-row"
-              onScroll={handleTakesRowScroll}
-            >
+            {!branchesCollapsed && (
+              <div
+                ref={takesRowRef}
+                className="takes-row"
+                onScroll={handleTakesRowScroll}
+              >
               {childrenNodes.map((child, idx) => {
                 const isStreaming = streamingNodeIds.has(child.id);
                 const isDownTarget = nextDownTargetId === child.id;
@@ -787,7 +816,8 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                   </div>
                 );
               })}
-            </div>
+              </div>
+            )}
           </div>
         </>
       )}

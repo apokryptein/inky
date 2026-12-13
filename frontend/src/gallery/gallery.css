@@ -186,9 +186,10 @@
 
 .gallery-token-box {
   padding: 18px 20px;
-  font-family: var(--font-serif);
-  font-size: 17px;
-  line-height: 1.72;
+  font-family: var(--font-prose);
+  font-size: var(--prose-size);
+  line-height: var(--prose-lh);
+  letter-spacing: var(--prose-tracking);
   background: var(--bg);
   color: var(--prose-active);
   border-bottom: 1px solid var(--border);

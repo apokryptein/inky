@@ -8,6 +8,7 @@ import {
   Map as MapIcon,
   PanelLeft,
   PanelRight,
+  Search,
 } from "lucide-react";
 import { HorizonRail } from "../components/HorizonRail";
 import { LoomColumn } from "../components/LoomColumn";
@@ -37,6 +38,7 @@ import "./gallery.css";
 type GalleryMode = "matrix" | "stage";
 type MatrixSlice =
   | "write"
+  | "phone"
   | "lookahead"
   | "sampler"
   | "inspect"
@@ -56,6 +58,7 @@ type ViewportPreset = "desktop" | "tablet" | "phone";
 
 const SLICES: { id: MatrixSlice; label: string }[] = [
   { id: "write", label: "Write + Branches" },
+  { id: "phone", label: "Phone 390px" },
   { id: "lookahead", label: "Lookahead" },
   { id: "sampler", label: "Transport Bar" },
   { id: "inspect", label: "Inspect" },
@@ -79,7 +82,7 @@ export default function GalleryApp() {
   const [slice, setSlice] = useState<MatrixSlice>(() =>
     readParam(
       "slice",
-      ["write", "lookahead", "sampler", "inspect", "tokens", "banners", "map"] as const,
+      ["write", "phone", "lookahead", "sampler", "inspect", "tokens", "banners", "map"] as const,
       "write"
     )
   );
@@ -136,6 +139,33 @@ export default function GalleryApp() {
 
   const renderMatrixTileBody = (themeId: ThemeId) => {
     const activeNode = FIXTURE_TREE.nodes[FIXTURE_TREE.activeNodeId];
+
+    if (slice === "phone") {
+      const phoneSrc = `/?gallery=1&stageOnly=1&mode=stage&theme=${themeId}&vp=phone&caps=${capsProfile}&lens=${effectiveLens}&scenario=write`;
+      return (
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "center",
+            padding: 14,
+            background: "#12141a",
+          }}
+        >
+          <iframe
+            key={phoneSrc}
+            title={`Inky ${themeId} phone`}
+            src={phoneSrc}
+            style={{
+              width: 390,
+              height: 680,
+              border: "1px solid rgba(255,255,255,0.16)",
+              borderRadius: 12,
+              display: "block",
+            }}
+          />
+        </div>
+      );
+    }
 
     if (slice === "write") {
       return (
@@ -472,6 +502,9 @@ export default function GalleryApp() {
               <span className="theme-swatch-dot" style={{ background: stageThemeMeta.swatchBg, borderColor: stageThemeMeta.swatchAccent }} />
               {!stageIsPhone && <span>{stageThemeMeta.name}</span>}
             </button>
+            <button className="cmdk-btn">
+              {stageIsPhone ? <Search size={14} /> : <><Command size={12} /><span>K</span></>}
+            </button>
           </div>
         </header>
 
@@ -540,6 +573,7 @@ export default function GalleryApp() {
                 loopControl={loopControl}
                 defaultNumPasses={loopControl ? 3 : 1}
                 loopDiffLoading={false}
+                onCycleLens={noop}
                 serifFont={true}
                 isGenerating={scenario === "streaming"}
                 streamingNodeIds={stageStreaming}
