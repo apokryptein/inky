@@ -33,6 +33,7 @@ interface LoomColumnProps {
   lens: LensMode;
   loopControl?: boolean;
   defaultNumPasses?: number;
+  slidingWindowSize?: number | null;
   loopDiffLoading: boolean;
   onCycleLens?: () => void;
   serifFont: boolean;
@@ -68,6 +69,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
   lens,
   loopControl = true,
   defaultNumPasses = 3,
+  slidingWindowSize = null,
   loopDiffLoading,
   onCycleLens,
   serifFont,
@@ -331,6 +333,37 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
   // Progressive disclosure: only show the sparkline ribbon when a highlight lens is ON!
   const showSparkline = lens !== "clean" && activeTokens.length > 1;
 
+  // Estimate path token length & locate local sliding-window boundary (if the active model uses one)
+  const turnTokenEstimates = lineage.map((node) =>
+    node.tokens.length > 0
+      ? node.tokens.length
+      : node.text.length > 0
+        ? Math.max(1, Math.round(node.text.length / 4))
+        : 0
+  );
+  const totalContextTokens = turnTokenEstimates.reduce((sum, n) => sum + n, 0);
+  const hasEstimatedTurn = lineage.some((n) => n.tokens.length === 0 && n.text.length > 0);
+  let windowBoundaryIdx = -1;
+  if (slidingWindowSize && slidingWindowSize > 0 && totalContextTokens > slidingWindowSize) {
+    let tailTokens = 0;
+    for (let i = lineage.length - 1; i >= 0; i--) {
+      const nextTail = tailTokens + turnTokenEstimates[i];
+      if (nextTail > slidingWindowSize) {
+        if (i === 0) {
+          windowBoundaryIdx = 0;
+        } else if (tailTokens >= slidingWindowSize * 0.65 && i + 1 < lineage.length) {
+          windowBoundaryIdx = i + 1;
+        } else {
+          windowBoundaryIdx = i;
+        }
+        break;
+      }
+      tailTokens = nextTail;
+    }
+  }
+  const formatCtxTokens = (n: number) =>
+    n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`;
+
   return (
     <div className="loom-col">
       {/* Turn location bar: Parent back + Turn # + Current turn's sibling switcher */}
@@ -405,6 +438,19 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
         </div>
 
         <div className="loom-whisper-right">
+          {totalContextTokens >= 500 && (
+            <span
+              className="whisper-stat"
+              title={
+                slidingWindowSize
+                  ? `Context along this path (~${totalContextTokens.toLocaleString()} tokens) · model local attention window is ${slidingWindowSize.toLocaleString()} tokens`
+                  : `Context along this path (~${totalContextTokens.toLocaleString()} tokens)`
+              }
+            >
+              {hasEstimatedTurn ? "~" : ""}
+              {formatCtxTokens(totalContextTokens)} tok
+            </span>
+          )}
           {lastGenStats?.tokensPerSec &&
             activeNode &&
             (lastGenStats.parentId === activeNode.id ||
@@ -549,17 +595,29 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
               : 1;
 
             return (
-              <span
-                key={node.id}
-                className={[
-                  "spine-turn",
-                  isActive ? "is-active" : "is-ancestor",
-                  node.source === "human" ? "is-human" : "is-model",
-                  isStreaming ? "is-streaming" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-              >
+              <React.Fragment key={node.id}>
+                {windowBoundaryIdx === idx && slidingWindowSize && (
+                  <div
+                    className="horizon-window-line"
+                    title={`This model's local attention layers attend to the most recent ${slidingWindowSize.toLocaleString()} tokens; earlier passages remain reachable only through global attention layers.`}
+                  >
+                    <span>
+                      {idx === 0
+                        ? `Exceeds ${slidingWindowSize.toLocaleString()}-tok local window · earliest text via global layers`
+                        : `${slidingWindowSize.toLocaleString()}-tok local window · global layers above`}
+                    </span>
+                  </div>
+                )}
+                <span
+                  className={[
+                    "spine-turn",
+                    isActive ? "is-active" : "is-ancestor",
+                    node.source === "human" ? "is-human" : "is-model",
+                    isStreaming ? "is-streaming" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                >
                 {!isRoot && (
                   <span
                     className={`hairline-seam ${isActive ? "active" : ""}`}
@@ -645,6 +703,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                   </span>
                 )}
               </span>
+              </React.Fragment>
             );
           })}
 

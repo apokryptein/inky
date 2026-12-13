@@ -19,23 +19,27 @@ interface SamplerBarProps {
   onStop: () => void;
 }
 
-const PRESETS: { name: string; loopOnly?: boolean; patch: Partial<SamplerConfig> }[] = [
+const PRESETS: { name: string; title: string; loopOnly?: boolean; patch: Partial<SamplerConfig> }[] = [
   {
-    name: "Balanced",
-    patch: { n: 4, maxTokens: 72, temperature: 0.85, minP: 0.03, topP: 0.95, topK: 0, repetitionPenalty: 1.0, numPasses: 3, loopAlpha: 0 },
+    name: "Pure (1.0)",
+    title: "Exact base-model distribution (T=1.0, Min-P=0)",
+    patch: { temperature: 1.0, minP: 0.0, topP: 1.0, topK: 0, repetitionPenalty: 1.0, loopAlpha: 0 },
   },
   {
-    name: "Exploratory",
-    patch: { n: 4, maxTokens: 96, temperature: 1.15, minP: 0.02, topP: 0.98, topK: 0, repetitionPenalty: 1.04, numPasses: 3, loopAlpha: 0 },
+    name: "Balanced",
+    title: "Calibrated base distribution with light tail floor (T=1.0, Min-P=0.02)",
+    patch: { temperature: 1.0, minP: 0.02, topP: 1.0, topK: 0, repetitionPenalty: 1.0, loopAlpha: 0 },
   },
   {
     name: "Focused",
-    patch: { n: 3, maxTokens: 96, temperature: 0.55, minP: 0.05, topP: 0.9, topK: 0, repetitionPenalty: 1.0, numPasses: 3, loopAlpha: 0 },
+    title: "Tighter trajectories around high-probability paths (T=0.85, Min-P=0.05)",
+    patch: { temperature: 0.85, minP: 0.05, topP: 1.0, topK: 0, repetitionPenalty: 1.0, loopAlpha: 0 },
   },
   {
-    name: "Stronger Loops",
+    name: "Deep Loop",
+    title: "Amplified 3× looped reasoning passes (T=1.0, Strength +0.5)",
     loopOnly: true,
-    patch: { n: 4, maxTokens: 72, temperature: 0.85, minP: 0.03, topP: 0.95, numPasses: 3, loopAlpha: 0.6 },
+    patch: { temperature: 1.0, minP: 0.02, topP: 1.0, topK: 0, repetitionPenalty: 1.0, numPasses: 3, loopAlpha: 0.5 },
   },
 ];
 
@@ -254,6 +258,7 @@ export const SamplerBar: React.FC<SamplerBarProps> = ({
               <button
                 key={p.name}
                 className="preset-chip"
+                title={p.title}
                 onClick={() => onChange({ ...sampler, ...p.patch })}
               >
                 {p.name}
@@ -263,7 +268,9 @@ export const SamplerBar: React.FC<SamplerBarProps> = ({
 
           <div className="sampler-adv-grid">
             <div className="sampler-field">
-              <label>Min-P</label>
+              <label title="Drop tokens below this fraction of the top token's probability (0 = pure ancestral sampling)">
+                Min-P
+              </label>
               <input
                 type="number"
                 min={0}
@@ -271,42 +278,6 @@ export const SamplerBar: React.FC<SamplerBarProps> = ({
                 step={0.01}
                 value={sampler.minP}
                 onChange={(e) => set("minP", Number(e.target.value))}
-              />
-            </div>
-
-            <div className="sampler-field">
-              <label>Top-P</label>
-              <input
-                type="number"
-                min={0.05}
-                max={1}
-                step={0.05}
-                value={sampler.topP}
-                onChange={(e) => set("topP", Number(e.target.value))}
-              />
-            </div>
-
-            <div className="sampler-field">
-              <label>Top-K</label>
-              <input
-                type="number"
-                min={0}
-                max={500}
-                step={10}
-                value={sampler.topK}
-                onChange={(e) => set("topK", Number(e.target.value))}
-              />
-            </div>
-
-            <div className="sampler-field">
-              <label>Repetition</label>
-              <input
-                type="number"
-                min={1.0}
-                max={1.5}
-                step={0.02}
-                value={sampler.repetitionPenalty}
-                onChange={(e) => set("repetitionPenalty", Number(e.target.value))}
               />
             </div>
 
@@ -353,15 +324,6 @@ export const SamplerBar: React.FC<SamplerBarProps> = ({
                 }
               />
             </div>
-
-            <label className="bos-toggle">
-              <input
-                type="checkbox"
-                checked={sampler.prependBos}
-                onChange={(e) => set("prependBos", e.target.checked)}
-              />
-              <span>Begin-of-text token</span>
-            </label>
           </div>
         </div>
       )}

@@ -102,6 +102,7 @@ export interface ModelStatus {
   capabilities?: BackendCapabilities;
   loadSeconds: number | null;
   defaultNumPasses: number;
+  slidingWindowSize?: number | null;
   bosTokenId?: number | null;
   eosTokenId?: number | null;
   activeMemoryGb?: number;
@@ -235,9 +236,9 @@ export const DEFAULT_SAMPLER: SamplerConfig = {
   n: 4,
   maxTokens: 72,
   stopMode: "natural",
-  temperature: 0.85,
-  topP: 0.95,
-  minP: 0.03,
+  temperature: 1.0,
+  topP: 1.0,
+  minP: 0.02,
   topK: 0,
   repetitionPenalty: 1.0,
   topLogprobs: 10,

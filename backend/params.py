@@ -16,15 +16,6 @@ _CODE_HINT_RE = re.compile(
     r"(?:^|\n)(?:def |class |import |from |function |const |let |var |fn |pub |struct |interface |    |\t)"
 )
 _CODE_LINE_END_RE = re.compile(r"(?:return\b[^\n]*|break|continue|pass|\}|;)\n$")
-_FORK_STOPWORDS = frozenset(
-    {
-        "the", "a", "an", "to", "of", "in", "on", "at", "for", "with", "and", "or", "but",
-        "that", "this", "is", "was", "were", "be", "been", "it", "as", "by", "from", "into",
-        "his", "her", "their", "my", "our", "your", "he", "she", "they", "we", "i", "you",
-        "who", "which", "when", "where", "while", "if", "not", "so", "up", "out", "about",
-        ",", ".", ";", ":", "—", "-", "?", "!", '"', "'", "“", "”", "’", "",
-    }
-)
 
 
 def should_pause_before_fork(
@@ -56,7 +47,7 @@ def should_pause_before_fork(
     top2 = float(word_cands[1].get("prob", 0.0))
     # Dimensionless competition check: top choice must not dominate, and #2 must
     # genuinely compete (invariant across sharp and flat model temperatures).
-    if top1 > 0.68 or top1 <= 1e-6 or (top2 / top1) < 0.25:
+    if top1 > 0.65 or top1 <= 1e-6 or (top2 / top1) < 0.30:
         return None
 
     # Self-calibrating relative entropy spike over a 48-token sliding window
@@ -87,12 +78,6 @@ def should_pause_before_fork(
         )
         if not boundary_ok:
             return None
-
-    # Prefer substantive choices over syntactic glue ("the" / "a" / ",")
-    top3_words = [str(c.get("text", "")).strip().lower() for c in word_cands[:3]]
-    content_hits = sum(1 for w in top3_words if w not in _FORK_STOPWORDS and len(w) >= 2)
-    if content_hits < 2:
-        return None
 
     return "fork"
 
@@ -200,9 +185,9 @@ class BackendCapabilities:
 class SampleParams:
     n: int = 4
     max_tokens: int = 96
-    temperature: float = 0.85
-    top_p: float = 0.95
-    min_p: float = 0.03
+    temperature: float = 1.0
+    top_p: float = 1.0
+    min_p: float = 0.02
     top_k: int = 0
     repetition_penalty: float = 1.0
     top_logprobs: int = 10

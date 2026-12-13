@@ -1759,6 +1759,7 @@ export default function App() {
               lens={effectiveLens}
               loopControl={canLoopControl}
               defaultNumPasses={defaultNumPasses}
+              slidingWindowSize={status?.slidingWindowSize ?? null}
               loopDiffLoading={loopDiffLoading}
               onCycleLens={() =>
                 setLens((cur) => {

@@ -55,6 +55,7 @@ class UnconfiguredEngine:
             "error": self.error,
             "loadSeconds": None,
             "defaultNumPasses": self.default_num_passes,
+            "slidingWindowSize": None,
             "cacheEntries": 0,
             "cacheMB": 0.0,
             "supportsBatch": False,
@@ -131,9 +132,9 @@ class GenerateRequest(BaseModel):
     prompt: str = ""
     n: int = Field(default=4, ge=1, le=8)
     maxTokens: int = Field(default=80, ge=1, le=1024)
-    temperature: float = Field(default=0.85, ge=0.0, le=3.0)
-    topP: float = Field(default=0.95, ge=0.0, le=1.0)
-    minP: float = Field(default=0.03, ge=0.0, le=1.0)
+    temperature: float = Field(default=1.0, ge=0.0, le=3.0)
+    topP: float = Field(default=1.0, ge=0.0, le=1.0)
+    minP: float = Field(default=0.02, ge=0.0, le=1.0)
     topK: int = Field(default=0, ge=0, le=500)
     repetitionPenalty: float = Field(default=1.0, ge=0.5, le=2.0)
     topLogprobs: int = Field(default=10, ge=1, le=32)

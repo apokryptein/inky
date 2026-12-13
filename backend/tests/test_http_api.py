@@ -399,7 +399,7 @@ class TestSemanticAndEntropixPacing(unittest.TestCase):
             should_stop_pacing("Clean ending.\n\n", 50, 72, "exact", entropy_bits=5.0, top_probs=[0.2, 0.2])
         )
 
-    def test_pre_commit_fork_stops_before_content_crossroads_only(self):
+    def test_pre_commit_fork_stops_before_scale_invariant_crossroads_only(self):
         base_hist = [1.8, 2.2, 2.0, 2.4, 1.9, 2.1, 2.3, 1.7, 2.5, 2.0, 2.2, 1.8, 2.1, 2.0]
         # Ordinary moderate-entropy prose near running mean must NOT trigger early pile-ups
         self.assertIsNone(
@@ -416,7 +416,7 @@ class TestSemanticAndEntropixPacing(unittest.TestCase):
                 entropy_history=base_hist,
             )
         )
-        # Syntactic glue (" the" / " a" / " his") must NOT trigger a fork stop
+        # Single dominant choice (even with long-tail entropy) must NOT trigger a fork stop
         self.assertIsNone(
             should_pause_before_fork(
                 "He leaned back and watched",
@@ -424,9 +424,9 @@ class TestSemanticAndEntropixPacing(unittest.TestCase):
                 280,
                 entropy_bits=5.5,
                 top_candidates=[
-                    {"text": " the", "prob": 0.22},
-                    {"text": " his", "prob": 0.15},
-                    {"text": " a", "prob": 0.11},
+                    {"text": " the", "prob": 0.72},
+                    {"text": " his", "prob": 0.10},
+                    {"text": " a", "prob": 0.05},
                 ],
                 entropy_history=base_hist,
             )
@@ -446,7 +446,7 @@ class TestSemanticAndEntropixPacing(unittest.TestCase):
                 entropy_history=base_hist,
             )
         )
-        # Scale-invariance check: 0.5x and 1.5x scaled entropies MUST fire identically!
+        # Scale-invariance check (language-agnostic): 0.5x, 1.0x, and 1.5x scaled entropies fire identically
         for scale in (0.5, 1.0, 1.5):
             self.assertEqual(
                 should_pause_before_fork(

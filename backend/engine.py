@@ -277,6 +277,7 @@ class InklingLoomEngine:
         self.load_seconds: float | None = None
         self.default_num_passes: int = 3
         self.has_loop_control: bool = True
+        self.sliding_window_size: int | None = None
         self.supports_batch: bool | None = None
         self.prefix_cache = PrefixCacheStore(max_entries=24)
         self._gpu_lock = threading.Lock()
@@ -318,6 +319,13 @@ class InklingLoomEngine:
             else:
                 self.default_num_passes = 1
                 self.has_loop_control = False
+            sw = getattr(text_args, "sliding_window_size", None)
+            if sw is None:
+                sw = getattr(text_args, "sliding_window", None)
+            try:
+                self.sliding_window_size = int(sw) if sw is not None and int(sw) > 0 else None
+            except (TypeError, ValueError):
+                self.sliding_window_size = None
             self.load_seconds = round(time.perf_counter() - t0, 2)
             self.status = "ready"
         except Exception as exc:
@@ -340,6 +348,7 @@ class InklingLoomEngine:
             "backend": self.backend_name,
             "loadSeconds": self.load_seconds,
             "defaultNumPasses": self.default_num_passes,
+            "slidingWindowSize": self.sliding_window_size,
             "bosTokenId": self.bos_token_id,
             "eosTokenId": getattr(self.tokenizer, "eos_token_id", None) if self.tokenizer else None,
             "activeMemoryGb": active_gb,
