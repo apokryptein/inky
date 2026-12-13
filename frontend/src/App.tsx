@@ -588,21 +588,24 @@ export default function App() {
                   const targetId = newIds[item.branchIndex];
                   const node = nodesCopy[targetId];
                   if (!node) continue;
+                  const hasToken = item.text.length > 0 || item.tokenId >= 0;
                   nodesCopy[targetId] = {
                     ...node,
                     text: node.text + item.text,
-                    tokens: [
-                      ...node.tokens,
-                      {
-                        tokenId: item.tokenId,
-                        text: item.text,
-                        tokenStr: item.tokenStr,
-                        logprob: item.logprob,
-                        prob: item.prob,
-                        entropy: item.entropy,
-                        topK: item.topK,
-                      },
-                    ],
+                    tokens: hasToken
+                      ? [
+                          ...node.tokens,
+                          {
+                            tokenId: item.tokenId,
+                            text: item.text,
+                            tokenStr: item.tokenStr,
+                            logprob: item.logprob,
+                            prob: item.prob,
+                            entropy: item.entropy,
+                            topK: item.topK,
+                          },
+                        ]
+                      : node.tokens,
                     meta: {
                       ...node.meta,
                       finishReason: item.finishReason ?? node.meta?.finishReason,

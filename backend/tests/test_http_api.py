@@ -21,7 +21,13 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from params import BackendCapabilities, NullPrefixCache, SampleParams, should_stop_pacing  # noqa: E402
+from params import (  # noqa: E402
+    BackendCapabilities,
+    NullPrefixCache,
+    SampleParams,
+    should_pause_before_fork,
+    should_stop_pacing,
+)
 import server  # noqa: E402
 import store  # noqa: E402
 
@@ -391,6 +397,51 @@ class TestSemanticAndEntropixPacing(unittest.TestCase):
         # Exact mode never stops early
         self.assertIsNone(
             should_stop_pacing("Clean ending.\n\n", 50, 72, "exact", entropy_bits=5.0, top_probs=[0.2, 0.2])
+        )
+
+    def test_pre_commit_fork_stops_before_content_crossroads_only(self):
+        # Syntactic glue (" the" / " a" / " his") must NOT trigger a fork stop
+        self.assertIsNone(
+            should_pause_before_fork(
+                "He leaned back and watched",
+                24,
+                72,
+                entropy_bits=4.6,
+                top_candidates=[
+                    {"text": " the", "prob": 0.28},
+                    {"text": " his", "prob": 0.19},
+                    {"text": " a", "prob": 0.14},
+                ],
+            )
+        )
+        # Mid-word split must NOT stop
+        self.assertIsNone(
+            should_pause_before_fork(
+                "The cellar door groaned like a creat",
+                24,
+                72,
+                entropy_bits=4.8,
+                top_candidates=[
+                    {"text": "ure", "prob": 0.28},
+                    {"text": "ion", "prob": 0.22},
+                    {"text": "or", "prob": 0.15},
+                ],
+            )
+        )
+        # Substantive multi-way content crossroads DOES pause right before the choice
+        self.assertEqual(
+            should_pause_before_fork(
+                "He leaned back, arms folded, the",
+                24,
+                72,
+                entropy_bits=5.2,
+                top_candidates=[
+                    {"text": " lantern", "prob": 0.24},
+                    {"text": " brass", "prob": 0.16},
+                    {"text": " candle", "prob": 0.11},
+                ],
+            ),
+            "fork",
         )
 
 

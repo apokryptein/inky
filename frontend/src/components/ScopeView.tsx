@@ -117,12 +117,13 @@ function computeLiveSpectrum(
   temperature: number,
   minP: number,
   loopAlpha: number
-): { rows: LiveSpectrumRow[]; entropy: number; keptCount: number } {
-  if (!waterfall) return { rows: [], entropy: 0, keptCount: 0 };
+): { rows: LiveSpectrumRow[]; entropy: number; keptCount: number; tailMass: number } {
+  if (!waterfall) return { rows: [], entropy: 0, keptCount: 0, tailMass: 0 };
 
   let baseTopK: TopKOption[] = [];
   let p1TopK: TopKOption[] = [];
   let entropy = waterfall.entropy ?? 0;
+  let explicitTail: number | undefined = waterfall.tailMass;
 
   if (loopControl && waterfall.passes && waterfall.passes.length > 0) {
     const passObj =
@@ -130,28 +131,53 @@ function computeLiveSpectrum(
       waterfall.passes[waterfall.passes.length - 1];
     baseTopK = passObj.topK;
     entropy = passObj.entropy;
+    explicitTail = passObj.tailMass;
     p1TopK = waterfall.passes[0]?.topK ?? [];
   } else {
     baseTopK = waterfall.topK ?? waterfall.passes?.[0]?.topK ?? [];
     entropy = waterfall.entropy ?? waterfall.passes?.[0]?.entropy ?? 0;
+    explicitTail = waterfall.tailMass ?? waterfall.passes?.[0]?.tailMass;
   }
 
-  if (baseTopK.length === 0) return { rows: [], entropy, keptCount: 0 };
+  if (baseTopK.length === 0) return { rows: [], entropy, keptCount: 0, tailMass: 0 };
+
+  const rawTopSum = baseTopK.reduce((acc, o) => acc + o.prob, 0);
+  const tailMass =
+    explicitTail !== undefined ? Math.max(0, explicitTail) : Math.max(0, 1 - rawTopSum);
 
   const p1Map = new Map<number, TopKOption>();
   for (const o of p1TopK) p1Map.set(o.id, o);
 
-  // Union of base pass and pass-1 candidates when contrastive steering is active
-  const byId = new Map<number, { id: number; text: string; baseLp: number; p1Lp: number; rawProb: number }>();
-  const floorLp = Math.min(...baseTopK.map((o) => o.logprob)) - 1.5;
+  // Union of base pass and pass-1 candidates when contrastive steering is active.
+  // Prefer exact full-vocab `p1Logprob` attached by the backend so out-of-top-K
+  // tokens never suffer a synthetic floor cliff!
+  const byId = new Map<
+    number,
+    { id: number; text: string; baseLp: number; p1Lp: number; p1Prob: number | null; rawProb: number }
+  >();
+  const p1FloorLp =
+    p1TopK.length > 0 ? Math.min(...p1TopK.map((o) => o.logprob)) - 0.5 : -10;
+  const baseFloorLp = Math.min(...baseTopK.map((o) => o.logprob)) - 0.5;
 
   for (const o of baseTopK) {
     const p1 = p1Map.get(o.id);
+    const exactP1Lp =
+      typeof o.p1Logprob === "number"
+        ? o.p1Logprob
+        : p1
+          ? p1.logprob
+          : Math.min(p1FloorLp, o.logprob);
     byId.set(o.id, {
       id: o.id,
       text: o.text,
       baseLp: o.logprob,
-      p1Lp: p1 ? p1.logprob : floorLp,
+      p1Lp: exactP1Lp,
+      p1Prob:
+        typeof o.p1Logprob === "number"
+          ? Math.exp(o.p1Logprob)
+          : p1
+            ? p1.prob
+            : null,
       rawProb: o.prob,
     });
   }
@@ -163,9 +189,10 @@ function computeLiveSpectrum(
         byId.set(p1.id, {
           id: p1.id,
           text: p1.text,
-          baseLp: floorLp,
+          baseLp: Math.min(baseFloorLp, p1.logprob),
           p1Lp: p1.logprob,
-          rawProb: Math.exp(floorLp),
+          p1Prob: p1.prob,
+          rawProb: Math.exp(Math.min(baseFloorLp, p1.logprob)),
         });
       }
     }
@@ -199,7 +226,7 @@ function computeLiveSpectrum(
       text: s.text,
       rawProb: s.rawProb,
       steeredProb: keptMask[i] ? rawProbs[i] / keptSum : rawProbs[i],
-      p1Prob: p1Map.get(s.id)?.prob ?? null,
+      p1Prob: s.p1Prob,
       pruned: !keptMask[i],
     }))
     .sort((a, b) => {
@@ -217,7 +244,7 @@ function computeLiveSpectrum(
     }
   }
 
-  return { rows: rows.slice(0, 8), entropy: liveEntropy || entropy, keptCount };
+  return { rows: rows.slice(0, 8), entropy: liveEntropy || entropy, keptCount, tailMass };
 }
 
 export const ScopeView: React.FC<ScopeViewProps> = ({
@@ -265,7 +292,7 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
         }),
         probeNextTokens({
           prompt: promptText,
-          topK: 10,
+          topK: 32,
           loopLens: loopControl,
           prependBos: sampler.prependBos,
         }),
@@ -299,7 +326,7 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
   );
 
   const collapsedForks = useMemo(
-    () => (cone ? cone.children.map(collapseForkNode) : []),
+    () => (Array.isArray(cone?.children) ? cone.children.map(collapseForkNode) : []),
     [cone]
   );
 
@@ -512,6 +539,15 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
                   </button>
                 );
               })}
+              {liveSpectrum.tailMass > 0.03 && (
+                <div
+                  className="eq-tail-note"
+                  title="Probability mass spread across all words outside the top-32 probe"
+                >
+                  <span>Other words (long tail)</span>
+                  <span>{(liveSpectrum.tailMass * 100).toFixed(1)}%</span>
+                </div>
+              )}
             </div>
           ) : (
             <div className="scope-placeholder">No next-word odds yet.</div>

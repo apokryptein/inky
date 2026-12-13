@@ -28,7 +28,12 @@ from mlx_lm.models.cache import (
     make_prompt_cache,
 )
 
-from params import BackendCapabilities, SampleParams, should_stop_pacing
+from params import (
+    BackendCapabilities,
+    SampleParams,
+    should_pause_before_fork,
+    should_stop_pacing,
+)
 
 MODEL_ID = "thinkingmachines/Inkling-2-Mini-Base"
 
@@ -463,33 +468,51 @@ class InklingLoomEngine:
                     stats = _extract_token_stats(
                         logprobs, top_id, top_k, self.decode_single_token
                     )
+                    tail_mass = round(
+                        max(0.0, 1.0 - sum(float(o["prob"]) for o in stats["top_k"])), 5
+                    )
                     return {
                         "promptTokens": len(prompt_ids),
                         "cachedTokens": cached_len,
                         "prefillMs": prefill_ms,
                         "numPasses": num_passes,
                         "entropy": stats["entropy"],
+                        "tailMass": tail_mass,
                         "topK": stats["top_k"],
                     }
 
-                # Loop-Lens: inspect Pass 1, Pass 2, Pass 3
+                # Loop-Lens: inspect Pass 1, Pass 2, Pass 3 and attach exact full-vocab p1Logprob
                 passes_out = []
+                p1_logprobs = None
                 t_all = time.perf_counter()
                 for p in (1, 2, 3):
                     self._set_num_passes(p)
                     logprobs, _, cached_len, prefill_ms = self._eval_last_token_logits(
                         prompt_ids, p
                     )
+                    if p == 1:
+                        p1_logprobs = logprobs
                     top_id = int(mx.argmax(logprobs).item())
                     stats = _extract_token_stats(
                         logprobs, top_id, top_k, self.decode_single_token
+                    )
+                    top_list = stats["top_k"]
+                    if p1_logprobs is not None:
+                        p1_vals = p1_logprobs[
+                            mx.array([o["id"] for o in top_list], dtype=mx.int32)
+                        ].tolist()
+                        for o, p1_lp in zip(top_list, p1_vals):
+                            o["p1Logprob"] = round(float(p1_lp), 5)
+                    tail_mass = round(
+                        max(0.0, 1.0 - sum(float(o["prob"]) for o in top_list)), 5
                     )
                     passes_out.append(
                         {
                             "numPasses": p,
                             "prefillMs": prefill_ms,
                             "entropy": stats["entropy"],
-                            "topK": stats["top_k"],
+                            "tailMass": tail_mass,
+                            "topK": top_list,
                         }
                     )
                 return {
@@ -760,6 +783,45 @@ class InklingLoomEngine:
                         stats = _extract_token_stats(
                             raw_lp, tok_id, params.top_logprobs, self.decode_single_token
                         )
+
+                        # Pre-commit Fork check: stop BEFORE emitting the crossroads token
+                        # so the cursor lands directly in front of the multi-way choice.
+                        if params.stop_mode == "fork":
+                            pre_fork = should_pause_before_fork(
+                                branch_texts[b],
+                                len(branch_tokens[b]),
+                                max_tokens,
+                                entropy_bits=stats["entropy"],
+                                top_candidates=stats["top_k"],
+                            )
+                            if pre_fork is not None:
+                                branch_done[b] = True
+                                branch_finish_reason[b] = pre_fork
+                                if (
+                                    use_batch
+                                    and batched_cache is not None
+                                    and b not in finished_batch_caches
+                                ):
+                                    finished_batch_caches[b] = (
+                                        list(branch_tokens[b]),
+                                        extract_batch_cache_slice(batched_cache, b),
+                                    )
+                                step_items.append(
+                                    {
+                                        "branchIndex": b,
+                                        "tokenId": -1,
+                                        "text": "",
+                                        "tokenStr": "",
+                                        "logprob": 0.0,
+                                        "prob": 1.0,
+                                        "entropy": stats["entropy"],
+                                        "topK": [],
+                                        "finished": True,
+                                        "finishReason": pre_fork,
+                                    }
+                                )
+                                continue
+
                         branch_detoks[b].add_token(tok_id)
                         seg = branch_detoks[b].last_segment
                         branch_tokens[b].append(tok_id)
@@ -774,13 +836,17 @@ class InklingLoomEngine:
                             branch_done[b] = True
                             branch_finish_reason[b] = "stop"
                         else:
-                            pacing_reason = should_stop_pacing(
-                                branch_texts[b],
-                                len(branch_tokens[b]),
-                                max_tokens,
-                                params.stop_mode,
-                                entropy_bits=stats["entropy"],
-                                top_probs=[o["prob"] for o in stats["top_k"]],
+                            pacing_reason = (
+                                None
+                                if params.stop_mode == "fork"
+                                else should_stop_pacing(
+                                    branch_texts[b],
+                                    len(branch_tokens[b]),
+                                    max_tokens,
+                                    params.stop_mode,
+                                    entropy_bits=stats["entropy"],
+                                    top_probs=[o["prob"] for o in stats["top_k"]],
+                                )
                             )
                             if pacing_reason is not None:
                                 branch_done[b] = True

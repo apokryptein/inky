@@ -33,6 +33,38 @@ interface VerticalMapProps {
   onExpandFullMap?: () => void;
 }
 
+const MAX_SNIPPET_WORDS = 6;
+
+function wrapBarSnippet(raw: string, maxChars: number, maxLines: number): string[] {
+  const clean = (raw || "")
+    .replace(/<\|endoftext\|>/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!clean) return [];
+  const words = clean.split(" ").slice(0, MAX_SNIPPET_WORDS);
+  const lines: string[] = [];
+  let cur = "";
+  for (const w of words) {
+    const piece = w.length > maxChars ? `${w.slice(0, maxChars - 1)}…` : w;
+    if (!cur) {
+      cur = piece;
+    } else if (cur.length + 1 + piece.length <= maxChars) {
+      cur = `${cur} ${piece}`;
+    } else {
+      lines.push(cur);
+      cur = piece;
+      if (lines.length >= maxLines) break;
+    }
+  }
+  if (cur && lines.length < maxLines) lines.push(cur);
+  if (lines.length === maxLines && clean.length > lines.join(" ").length) {
+    const last = lines[maxLines - 1];
+    lines[maxLines - 1] =
+      last.length >= maxChars ? `${last.slice(0, maxChars - 1)}…` : `${last}…`;
+  }
+  return lines;
+}
+
 export const VerticalMap: React.FC<VerticalMapProps> = ({
   tree,
   activePathIds,
@@ -633,6 +665,7 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
                     const pad = compact && !isWideSidebar ? 3 : 5;
                     const halfSpan = ((vn.w - pad * 2) * (0.4 + tk.strength * 0.6)) / 2;
                     const cx = vn.x + vn.w / 2;
+                    const dimForZoomText = !compact && transform.scale >= 1.25;
                     return (
                       <line
                         key={ti}
@@ -642,11 +675,77 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
                         y2={ty}
                         stroke={tk.color}
                         strokeWidth={compact && !isWideSidebar ? 1.5 : 2}
-                        strokeOpacity={0.6 + tk.strength * 0.35}
+                        strokeOpacity={
+                          dimForZoomText ? 0.16 : 0.6 + tk.strength * 0.35
+                        }
                         strokeLinecap="round"
                       />
                     );
                   })}
+
+                  {/* Semantic Zoom: fade in readable snippets inside/across bars as user zooms in */}
+                  {!compact &&
+                    (transform.scale >= 0.72 ||
+                      (vn.node.bookmarked && transform.scale >= 0.42)) &&
+                    (() => {
+                      const deep = transform.scale >= 1.25;
+                      const maxLines = deep
+                        ? Math.max(2, Math.min(6, Math.floor((vn.h - 6) / 5.4)))
+                        : 1;
+                      const maxChars = deep ? 8 : 9;
+                      const lines = wrapBarSnippet(vn.node.text, maxChars, maxLines);
+                      if (lines.length === 0) return null;
+                      const fontSize = deep ? 4.3 : 6.6;
+                      const lineH = deep ? 5.2 : 7.4;
+                      const blockH = lines.length * lineH;
+                      const startY = vn.y + vn.h / 2 - blockH / 2 + fontSize * 0.82;
+                      return (
+                        <g className="vmap-zoom-label" pointerEvents="none">
+                          {!deep && (
+                            <rect
+                              x={vn.x + vn.w / 2 - 24}
+                              y={vn.y + vn.h / 2 - 5.5}
+                              width={48}
+                              height={11}
+                              rx={2.5}
+                              fill="var(--bg-card)"
+                              fillOpacity={0.94}
+                              stroke={
+                                vn.node.bookmarked
+                                  ? "var(--accent)"
+                                  : "var(--border-strong)"
+                              }
+                              strokeWidth={0.7}
+                            />
+                          )}
+                          <text
+                            x={vn.x + vn.w / 2}
+                            y={startY}
+                            textAnchor="middle"
+                            fill={
+                              isActive
+                                ? "var(--focus)"
+                                : onPath || vn.node.bookmarked
+                                  ? "var(--text)"
+                                  : "var(--text-muted)"
+                            }
+                            fontSize={fontSize}
+                            fontFamily="var(--font-sans)"
+                            fontWeight={isActive || vn.node.bookmarked ? "600" : "500"}
+                          >
+                            {lines.map((ln, li) => (
+                              <tspan
+                                key={li}
+                                x={vn.x + vn.w / 2}
+                                dy={li === 0 ? 0 : lineH}
+                              >
+                                {ln}
+                              </tspan>
+                            ))}
+                          </text>
+                        </g>
+                      );
+                    })()}
 
                   {vn.node.bookmarked && (
                     <circle

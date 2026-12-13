@@ -12,6 +12,66 @@ _ABBREV_RE = re.compile(
     r"(?:^|[\s(\"'“‘])(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|No|Capt|Lt|Gen|Col|Sgt|Rev|Hon|vs|etc|e\.g|i\.e|[A-Z])\.$"
 )
 _SENTENCE_END_RE = re.compile(r"[.!?][\"”’'\)\]]*$")
+_FORK_STOPWORDS = frozenset(
+    {
+        "the", "a", "an", "to", "of", "in", "on", "at", "for", "with", "and", "or", "but",
+        "that", "this", "is", "was", "were", "be", "been", "it", "as", "by", "from", "into",
+        "his", "her", "their", "my", "our", "your", "he", "she", "they", "we", "i", "you",
+        "who", "which", "when", "where", "while", "if", "not", "so", "up", "out", "about",
+        ",", ".", ";", ":", "—", "-", "?", "!", '"', "'", "“", "”", "’", "",
+    }
+)
+
+
+def should_pause_before_fork(
+    text_so_far: str,
+    token_count: int,
+    max_tokens: int,
+    entropy_bits: float | None = None,
+    top_candidates: list[dict[str, Any]] | None = None,
+) -> str | None:
+    """Entropix-style pre-commit crossroads check.
+
+    Evaluated BEFORE committing the next token so the user's cursor lands right
+    in front of a genuine multi-way content choice rather than after it.
+    """
+    min_fork = max(16, int(max_tokens * 0.25))
+    if token_count < min_fork:
+        return None
+
+    # Clean paragraph boundary is always a high-value structural fork
+    if text_so_far.rstrip(" \t").endswith("\n\n"):
+        return "fork"
+
+    if entropy_bits is None or entropy_bits < 4.0:
+        return None
+
+    cands = [c for c in (top_candidates or []) if float(c.get("prob", 0.0)) > 1e-6]
+    if len(cands) < 2:
+        return None
+
+    top1 = float(cands[0].get("prob", 0.0))
+    top2 = float(cands[1].get("prob", 0.0))
+    if top1 > 0.38 or top2 < 0.08:
+        return None
+
+    # Avoid stopping mid-word: either text_so_far ends on whitespace/punctuation
+    # or the top candidates start cleanly with a word/punctuation boundary.
+    if text_so_far and text_so_far[-1].isalnum():
+        boundary_ok = all(
+            str(c.get("text", "")).startswith((" ", "\n", "\t", ".", ",", ";", ":", "?", "!", '"', "'", "—", "-"))
+            for c in cands[:2]
+        )
+        if not boundary_ok:
+            return None
+
+    # Prefer substantive story crossroads over syntactic glue ("the" / "a" / ",")
+    top3_words = [str(c.get("text", "")).strip().lower() for c in cands[:3]]
+    content_hits = sum(1 for w in top3_words if w not in _FORK_STOPWORDS and len(w) >= 2)
+    if content_hits < 2:
+        return None
+
+    return "fork"
 
 
 def should_stop_pacing(

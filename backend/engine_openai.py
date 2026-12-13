@@ -24,7 +24,13 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Generator
 
-from params import BackendCapabilities, NullPrefixCache, SampleParams, should_stop_pacing
+from params import (
+    BackendCapabilities,
+    NullPrefixCache,
+    SampleParams,
+    should_pause_before_fork,
+    should_stop_pacing,
+)
 
 
 def _stable_token_id(token_text: str) -> int:
@@ -343,6 +349,7 @@ class OpenAICompletionsEngine:
         toks = self._extract_choice_tokens(choice, top_k)
         top_list = toks[0]["topK"] if toks else []
         ent = toks[0]["entropy"] if toks else 0.0
+        tail_mass = round(max(0.0, 1.0 - sum(float(o["prob"]) for o in top_list)), 5)
         prompt_toks = int((resp.get("usage") or {}).get("prompt_tokens") or 0)
 
         if loop_lens:
@@ -354,6 +361,7 @@ class OpenAICompletionsEngine:
                         "numPasses": self.default_num_passes,
                         "prefillMs": elapsed_ms,
                         "entropy": ent,
+                        "tailMass": tail_mass,
                         "topK": top_list,
                     }
                 ],
@@ -365,6 +373,7 @@ class OpenAICompletionsEngine:
             "prefillMs": elapsed_ms,
             "numPasses": self.default_num_passes,
             "entropy": ent,
+            "tailMass": tail_mass,
             "topK": top_list,
         }
 
@@ -463,9 +472,37 @@ class OpenAICompletionsEngine:
                         continue
                     for tok_item in self._extract_choice_tokens(choices[0], params.top_logprobs):
                         tok_item["branchIndex"] = branch_idx
+                        if params.stop_mode == "fork" and not tok_item.get("finished"):
+                            pre_fork = should_pause_before_fork(
+                                branch_text,
+                                branch_tok_count,
+                                effective_max,
+                                entropy_bits=tok_item.get("entropy"),
+                                top_candidates=tok_item.get("topK"),
+                            )
+                            if pre_fork is not None:
+                                ev_queue.put(
+                                    (
+                                        "item",
+                                        {
+                                            "branchIndex": branch_idx,
+                                            "tokenId": -1,
+                                            "text": "",
+                                            "tokenStr": "",
+                                            "logprob": 0.0,
+                                            "prob": 1.0,
+                                            "entropy": tok_item.get("entropy", 0.0),
+                                            "topK": [],
+                                            "finished": True,
+                                            "finishReason": pre_fork,
+                                        },
+                                    )
+                                )
+                                branch_cancel.set()
+                                break
                         branch_text += tok_item.get("text") or ""
                         branch_tok_count += 1
-                        if not tok_item.get("finished"):
+                        if not tok_item.get("finished") and params.stop_mode != "fork":
                             pacing_reason = should_stop_pacing(
                                 branch_text,
                                 branch_tok_count,

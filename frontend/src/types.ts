@@ -3,6 +3,7 @@ export interface TopKOption {
   text: string;
   logprob: number;
   prob: number;
+  p1Logprob?: number;
 }
 
 export interface TokenSpan {
@@ -112,6 +113,7 @@ export interface ProbePass {
   numPasses: number;
   prefillMs: number;
   entropy: number;
+  tailMass?: number;
   topK: TopKOption[];
 }
 
@@ -122,6 +124,7 @@ export interface ProbeResponse {
   totalMs?: number;
   numPasses?: number;
   entropy?: number;
+  tailMass?: number;
   topK?: TopKOption[];
   passes?: ProbePass[];
 }
