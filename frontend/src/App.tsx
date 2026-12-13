@@ -53,6 +53,7 @@ import {
   type TopKOption,
   type TreeSummary,
 } from "./types";
+import { ALT_KEY, IS_APPLE, modKey, shiftModKey } from "./utils/platform";
 import { synthAudio } from "./utils/synthAudio";
 import {
   collectSubtreeIds,
@@ -168,13 +169,24 @@ export default function App() {
     return () => window.removeEventListener("mousedown", onDown);
   }, [themeMenuOpen]);
 
-  const effectiveLens: LensMode = altPeek
-    ? lens === "clean"
-      ? "surprise"
-      : lens === "surprise"
-        ? "loop"
-        : "clean"
-    : lens;
+  const canLoopControl = status?.capabilities?.loopControl ?? true;
+  const canForcedFirstToken = status?.capabilities?.forcedFirstToken ?? true;
+  const canPrefixCache = status?.capabilities?.prefixCache ?? true;
+  const defaultNumPasses = status?.defaultNumPasses ?? 3;
+
+  useEffect(() => {
+    if (status?.status === "ready" && !canLoopControl && lens === "loop") {
+      setLens("clean");
+    }
+  }, [status?.status, canLoopControl, lens]);
+
+  const effectiveLens: LensMode = (() => {
+    const baseLens: LensMode = !canLoopControl && lens === "loop" ? "clean" : lens;
+    if (!altPeek) return baseLens;
+    if (baseLens === "clean") return "surprise";
+    if (baseLens === "surprise") return canLoopControl ? "loop" : "clean";
+    return "clean";
+  })();
 
   const toggleAudio = () => {
     setAudioOn((prev) => {
@@ -382,7 +394,7 @@ export default function App() {
         k: 4,
         rolloutTokens: 9,
         numPasses: sampler.numPasses,
-        includeLoopDelta: true,
+        includeLoopDelta: canLoopControl,
         prependBos: sampler.prependBos,
         signal: ctrl.signal,
       });
@@ -394,7 +406,7 @@ export default function App() {
     } finally {
       setHorizonLoading(false);
     }
-  }, [isGenerating, sampler.numPasses, sampler.prependBos, status?.status]);
+  }, [canLoopControl, isGenerating, sampler.numPasses, sampler.prependBos, status?.status]);
 
   useEffect(() => {
     if (mode !== "loom" || !showHorizon || status?.status !== "ready" || isGenerating || !tree) {
@@ -411,7 +423,7 @@ export default function App() {
   const handleAnalyzeLoopDiff = useCallback(
     async (nodeId: string) => {
       const cur = treeRef.current;
-      if (!cur || status?.status !== "ready" || loopDiffLoading) return;
+      if (!cur || !canLoopControl || status?.status !== "ready" || loopDiffLoading) return;
       const node = cur.nodes[nodeId];
       if (!node || !node.parentId || node.tokens.length === 0) return;
       setLoopDiffLoading(true);
@@ -508,8 +520,9 @@ export default function App() {
           collapsed: false,
           sampler: { ...sampler, n: branchCount },
           meta: {
-            numPasses: sampler.numPasses,
-            loopAlpha: sampler.loopAlpha,
+            modelId: status?.modelId || undefined,
+            numPasses: canLoopControl ? sampler.numPasses : undefined,
+            loopAlpha: canLoopControl ? sampler.loopAlpha : undefined,
             forcedToken: options?.forcedFirstToken?.text,
             streaming: true,
           },
@@ -598,7 +611,8 @@ export default function App() {
           },
           {
             overrideN: branchCount,
-            forcedFirstTokenId: options?.forcedFirstToken?.id,
+            forcedFirstTokenId: canForcedFirstToken ? options?.forcedFirstToken?.id : undefined,
+            forcedFirstTokenText: options?.forcedFirstToken?.text,
             signal: controller.signal,
           }
         );
@@ -645,7 +659,7 @@ export default function App() {
         fetchStatus().then(setStatus).catch(() => {});
       }
     },
-    [isGenerating, sampler, scheduleSave, showToast, status?.status]
+    [canForcedFirstToken, canLoopControl, isGenerating, sampler, scheduleSave, showToast, status?.modelId, status?.status]
   );
 
   const handleSprout = useCallback(
@@ -761,7 +775,10 @@ export default function App() {
           tokens,
           source: "model",
           createdAt: Date.now() / 1000,
-          meta,
+          meta: {
+            ...meta,
+            modelId: status?.modelId || undefined,
+          },
         };
         return {
           ...prev,
@@ -954,7 +971,7 @@ export default function App() {
         return { ...prev, activeNodeId: nextActive, nodes: nodesCopy };
       }, "remove empty branches");
       if (removedCount > 0) {
-        showToast(`Removed ${removedCount} empty branch${removedCount === 1 ? "" : "es"} (⌘Z to undo)`);
+        showToast(`Removed ${removedCount} empty branch${removedCount === 1 ? "" : "es"} (${modKey("Z")} to undo)`);
       }
     },
     [mutateTree, showToast]
@@ -1304,7 +1321,7 @@ export default function App() {
       {
         id: "branch",
         label: "Branch from here",
-        shortcut: "⌘↵",
+        shortcut: modKey("↵"),
         action: () => {
           handleSelectNode(node.id);
           handleSprout(node.id);
@@ -1370,24 +1387,34 @@ export default function App() {
 
   const paletteCommands: PaletteCommand[] = useMemo(
     () => [
-      { id: "sprout", label: "Generate Branches", hint: "Create parallel continuations at cursor", shortcut: "⌘↵", action: () => handleSprout() },
+      { id: "sprout", label: "Generate Branches", hint: "Create parallel continuations at cursor", shortcut: modKey("↵"), action: () => handleSprout() },
       { id: "mode-loom", label: "Write View", hint: "Focused reading and branching", action: () => switchMode("loom") },
       { id: "mode-map", label: "Map View", hint: "Full-screen vertical tree map", shortcut: "M", action: () => switchMode("map") },
-      { id: "mode-scope", label: "Inspect View", hint: "Probability tree, loop passes, and side-by-side comparison", shortcut: "I", action: () => switchMode("scope") },
+      {
+        id: "mode-scope",
+        label: "Inspect View",
+        hint: canLoopControl
+          ? "Probability tree, loop passes, and side-by-side comparison"
+          : "Probability tree and next-word odds",
+        shortcut: "I",
+        action: () => switchMode("scope"),
+      },
       { id: "toggle-minimap", label: showMinimap ? "Hide Map Sidebar" : "Show Map Sidebar", shortcut: "[", action: () => setShowMinimap((v) => !v) },
       { id: "toggle-horizon", label: showHorizon ? "Hide Lookahead Panel" : "Show Lookahead Panel", hint: "Live next-phrase previews at cursor", shortcut: "]", action: () => setShowHorizon((v) => !v) },
       { id: "focus-mode", label: "Focus Mode (Hide Sidebars)", hint: "Clean reading column only", action: () => { setShowMinimap(false); setShowHorizon(false); switchMode("loom"); } },
       { id: "lens-clean", label: "Highlight: Off", hint: "Plain text without color overlays", action: () => setLens("clean") },
       { id: "lens-surprise", label: "Highlight: Word Odds", hint: "Highlight uncertain words and show uncertainty bar", action: () => setLens("surprise") },
-      { id: "lens-loop", label: "Highlight: Loop Impact", hint: "Highlight words changed by 3× looping", action: () => setLens("loop") },
+      ...(canLoopControl
+        ? [{ id: "lens-loop", label: "Highlight: Loop Impact", hint: "Highlight words changed by 3× looping", action: () => setLens("loop") }]
+        : []),
       ...THEMES.map((t) => ({
         id: `theme-${t.id}`,
         label: `Theme: ${t.name}`,
         hint: `${t.kind === "light" ? "Light" : "Dark"} palette`,
         action: () => setTheme(t.id),
       })),
-      { id: "undo", label: "Undo", shortcut: "⌘Z", action: handleUndo },
-      { id: "redo", label: "Redo", shortcut: "⇧⌘Z", action: handleRedo },
+      { id: "undo", label: "Undo", shortcut: modKey("Z"), action: handleUndo },
+      { id: "redo", label: "Redo", shortcut: shiftModKey("Z"), action: handleRedo },
       { id: "reset-layout", label: "Reset Panel Widths", action: () => { setMapWidth(176); setHorizonWidth(296); } },
       { id: "font", label: serifFont ? "Switch to Monospace Font" : "Switch to Serif Font", action: () => setSerifFont((v) => !v) },
       { id: "audio", label: audioOn ? "Mute Interface Sounds" : "Enable Subtle Interface Sounds", action: toggleAudio },
@@ -1407,10 +1434,12 @@ export default function App() {
       },
       { id: "export-md", label: "Export Story as Markdown (.md)", hint: "Clean prose from Start to current turn", action: handleExportMarkdown },
       { id: "export", label: "Export Document JSON", action: handleExportJson },
-      { id: "clear-kv", label: "Clear Model Prefix Cache", action: () => clearPrefixCache().then(setStatus) },
+      ...(canPrefixCache
+        ? [{ id: "clear-kv", label: "Clear Model Prefix Cache", action: () => clearPrefixCache().then(setStatus) }]
+        : []),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [showMinimap, showHorizon, hoistRootId, tree, audioOn, serifFont]
+    [showMinimap, showHorizon, hoistRootId, tree, audioOn, serifFont, canLoopControl, canPrefixCache]
   );
 
   const activeThemeMeta = THEMES.find((t) => t.id === theme) ?? THEMES[0];
@@ -1426,8 +1455,10 @@ export default function App() {
 
   const statusTooltip =
     status?.status === "ready"
-      ? `${status.modelId} · ${status.activeMemoryGb} GB memory · ${status.prefixCacheEntries} cached prefixes`
-      : status?.error || "Connecting to local model…";
+      ? status.backend === "openai-http"
+        ? `${status.modelId} · HTTP (${status.apiBase || "completions API"})`
+        : `${status.modelId} · ${status.activeMemoryGb ?? 0} GB memory · ${status.prefixCacheEntries ?? 0} cached prefixes`
+      : status?.error || "Connecting to model…";
 
   return (
     <div className="loom-shell">
@@ -1484,7 +1515,7 @@ export default function App() {
             <button
               className={`synth-mode-btn ${mode === "scope" ? "active" : ""}`}
               onClick={() => switchMode("scope")}
-              title="Probability tree & loop pass comparison (I)"
+              title={canLoopControl ? "Probability tree & loop pass comparison (I)" : "Probability tree & next-word odds (I)"}
             >
               <Compass size={12} />
               <span>Inspect</span>
@@ -1497,9 +1528,16 @@ export default function App() {
         <div className="topbar-right">
           <div
             className="lens-group"
-            title="Highlight uncertain words or words changed by looping (hold ⌥ to peek)"
+            title={
+              canLoopControl
+                ? `Highlight uncertain words or words changed by looping (hold ${ALT_KEY} to peek)`
+                : `Highlight uncertain words (hold ${ALT_KEY} to peek)`
+            }
           >
-            {(["clean", "surprise", "loop"] as LensMode[]).map((l) => (
+            {(canLoopControl
+              ? (["clean", "surprise", "loop"] as LensMode[])
+              : (["clean", "surprise"] as LensMode[])
+            ).map((l) => (
               <button
                 key={l}
                 className={`lens-pill ${effectiveLens === l ? "active" : ""} ${
@@ -1582,10 +1620,16 @@ export default function App() {
           <button
             className="cmdk-btn"
             onClick={() => setPaletteOpen(true)}
-            title="Commands & Preferences (⌘K)"
+            title={`Commands & Preferences (${modKey("K")})`}
           >
-            <Command size={12} />
-            <span>K</span>
+            {IS_APPLE ? (
+              <>
+                <Command size={12} />
+                <span>K</span>
+              </>
+            ) : (
+              <span>Ctrl+K</span>
+            )}
           </button>
         </div>
       </header>
@@ -1598,7 +1642,9 @@ export default function App() {
             {serverOffline
               ? "Reconnecting to Inky server…"
               : status?.status === "loading"
-                ? `Loading ${status.modelId || "model"} into unified memory… (first launch downloads ~19.6 GB)`
+                ? status.backend === "openai-http"
+                  ? `Connecting to ${status.apiBase || "model server"}…`
+                  : `Loading ${status.modelId || "model"} into unified memory… (first launch downloads ~19.6 GB)`
                 : `Model load error: ${status?.error || "unknown error"}`}
           </span>
           {status?.status === "error" && (
@@ -1658,6 +1704,8 @@ export default function App() {
               tree={tree}
               lineage={lineage}
               lens={effectiveLens}
+              loopControl={canLoopControl}
+              defaultNumPasses={defaultNumPasses}
               loopDiffLoading={loopDiffLoading}
               serifFont={serifFont}
               isGenerating={isGenerating}
@@ -1696,6 +1744,7 @@ export default function App() {
                   loading={horizonLoading}
                   isGenerating={isGenerating}
                   numPasses={sampler.numPasses}
+                  loopControl={canLoopControl}
                   panelWidth={horizonWidth}
                   onRefresh={refreshHorizon}
                   onHoverHorizon={setHoveredHorizon}
@@ -1725,6 +1774,7 @@ export default function App() {
                     loading={horizonLoading}
                     isGenerating={isGenerating}
                     numPasses={sampler.numPasses}
+                    loopControl={canLoopControl}
                     onRefresh={refreshHorizon}
                     onHoverHorizon={setHoveredHorizon}
                     onAdoptHorizon={(item) => {
@@ -1769,6 +1819,7 @@ export default function App() {
             promptText={activePromptText}
             sampler={sampler}
             modelReady={status?.status === "ready"}
+            loopControl={canLoopControl}
             onSamplerChange={setSampler}
             onAdoptTextBranch={handleAdoptScopeBranch}
             onForkFromTokenId={handleForkFromScopeToken}
@@ -1782,14 +1833,19 @@ export default function App() {
           sampler={sampler}
           isGenerating={isGenerating}
           modelReady={!serverOffline && status?.status === "ready"}
+          loopControl={canLoopControl}
           onChange={setSampler}
           onSprout={() => handleSprout()}
           onStop={handleStop}
         />
       ) : (
         <div className="scope-footer-whisper">
-          <span>Click any word in the probability tree or choose Use Branch to return to Write view</span>
-          <span className="font-mono">Esc → Write · ⌘K → Commands</span>
+          <span>
+            {canLoopControl
+              ? "Click any word in the probability tree or choose Use Branch to return to Write view"
+              : "Click any word in the probability tree to branch and return to Write view"}
+          </span>
+          <span className="font-mono">Esc → Write · {modKey("K")} → Commands</span>
         </div>
       )}
 

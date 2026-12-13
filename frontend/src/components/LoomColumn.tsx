@@ -22,12 +22,15 @@ import {
   formatTokenVisible,
   probAccentColor,
 } from "../utils/tree";
+import { modKey } from "../utils/platform";
 import { TokenHeatmapText } from "./TokenHeatmapText";
 
 interface LoomColumnProps {
   tree: LoomTree;
   lineage: LoomNode[];
   lens: LensMode;
+  loopControl?: boolean;
+  defaultNumPasses?: number;
   loopDiffLoading: boolean;
   serifFont: boolean;
   isGenerating: boolean;
@@ -60,6 +63,8 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
   tree,
   lineage,
   lens,
+  loopControl = true,
+  defaultNumPasses = 3,
   loopDiffLoading,
   serifFont,
   isGenerating,
@@ -306,15 +311,16 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
             </div>
           )}
 
-          {activeNode?.meta?.numPasses && activeNode.meta.numPasses !== 3 && (
+          {loopControl && activeNode?.meta?.numPasses && activeNode.meta.numPasses !== defaultNumPasses && (
             <span className="whisper-tag">{activeNode.meta.numPasses}×</span>
           )}
-          {activeNode?.meta?.loopAlpha && Math.abs(activeNode.meta.loopAlpha) > 0.01 ? (
+          {loopControl && activeNode?.meta?.loopAlpha && Math.abs(activeNode.meta.loopAlpha) > 0.01 ? (
             <span className="whisper-tag">
               Strength {activeNode.meta.loopAlpha > 0 ? `+${activeNode.meta.loopAlpha.toFixed(1)}` : activeNode.meta.loopAlpha.toFixed(1)}
             </span>
           ) : null}
-          {lens === "loop" &&
+          {loopControl &&
+            lens === "loop" &&
             activeNode &&
             activeNode.tokens.length > 0 &&
             !activeNode.meta?.loopDiffComputed && (
@@ -485,7 +491,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                     />
                     <div className="inline-editor-actions">
                       <span className="editor-hint">
-                        ⌘↵ save &amp; branch · Esc cancel
+                        {modKey("↵")} save &amp; branch · Esc cancel
                       </span>
                       <div className="editor-btn-group">
                         <button
@@ -596,9 +602,9 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                   <span className="seam-hint">
                     {activeTokens.length > 0
                       ? childrenNodes.length === 0
-                        ? "Press ⌘↵ to branch · click any word for alternatives"
+                        ? `Press ${modKey("↵")} to branch · click any word for alternatives`
                         : "Click any word for alternatives · double-click to edit"
-                      : "Double-click to edit · press ⌘↵ to branch"}
+                      : `Double-click to edit · press ${modKey("↵")} to branch`}
                   </span>
 
                   <div className="seam-quick-btns">
@@ -727,7 +733,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                             : `${child.tokens.length} tok`}
                       </span>
                       <div className="take-right">
-                        {child.meta?.numPasses && child.meta.numPasses !== 3 && (
+                        {loopControl && child.meta?.numPasses && child.meta.numPasses !== defaultNumPasses && (
                           <span className="take-loop-pill">{child.meta.numPasses}×</span>
                         )}
                         {lens !== "clean" && ent !== null && (

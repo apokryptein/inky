@@ -201,6 +201,7 @@ export async function streamGenerate(
   callbacks: StreamGenerateCallbacks,
   options?: {
     forcedFirstTokenId?: number;
+    forcedFirstTokenText?: string;
     overrideN?: number;
     mode?: "normal" | "loop_race";
     signal?: AbortSignal;
@@ -223,6 +224,7 @@ export async function streamGenerate(
     seed: sampler.seed,
     prependBos: sampler.prependBos,
     forcedFirstTokenId: options?.forcedFirstTokenId ?? null,
+    forcedFirstTokenText: options?.forcedFirstTokenText ?? null,
   };
 
   const res = await fetch(`${BASE}/api/generate`, {

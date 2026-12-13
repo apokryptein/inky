@@ -8,6 +8,7 @@ interface HorizonRailProps {
   loading: boolean;
   isGenerating: boolean;
   numPasses: number;
+  loopControl?: boolean;
   panelWidth?: number;
   onRefresh: () => void;
   onHoverHorizon: (item: HorizonItem | null) => void;
@@ -20,6 +21,7 @@ export const HorizonRail: React.FC<HorizonRailProps> = ({
   loading,
   isGenerating,
   numPasses,
+  loopControl = true,
   panelWidth,
   onRefresh,
   onHoverHorizon,
@@ -36,7 +38,7 @@ export const HorizonRail: React.FC<HorizonRailProps> = ({
         <div className="horizon-title">
           <Compass size={13} />
           <span>Lookahead</span>
-          <span className="horizon-pass-tag">{numPasses}×</span>
+          {loopControl && <span className="horizon-pass-tag">{numPasses}×</span>}
         </div>
         <div className="horizon-head-btns">
           <button

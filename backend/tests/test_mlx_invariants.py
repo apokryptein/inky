@@ -1,0 +1,157 @@
+"""Apple Silicon MLX backend invariants (skipped automatically on non-MLX platforms)."""
+
+from __future__ import annotations
+
+import sys
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+try:
+    import mlx.core as mx
+    import engine as eng_mod
+
+    # Probe whether Metal device is reachable (inside sandbox Metal is unavailable)
+    mx.eval(mx.array([1.0]))
+    HAS_MLX = True
+except Exception:
+    HAS_MLX = False
+
+
+class _FakeSingleCache:
+    """Tracks the exact sequence of tokens ingested by a single cache slot."""
+
+    def __init__(self, tokens: list[int] | None = None):
+        self.tokens = list(tokens or [])
+
+    @property
+    def state(self):
+        return self.tokens
+
+    @classmethod
+    def from_state(cls, state):
+        return cls(list(state))
+
+    @classmethod
+    def merge(cls, caches):
+        return _FakeBatchCache([list(c.tokens) for c in caches])
+
+
+class _FakeBatchCache:
+    def __init__(self, slot_tokens: list[list[int]]):
+        self.slot_tokens = slot_tokens
+
+    def extract(self, idx: int) -> _FakeSingleCache:
+        return _FakeSingleCache(list(self.slot_tokens[idx]))
+
+
+@unittest.skipUnless(HAS_MLX, "MLX Metal runtime not available in this environment")
+class TestMlxInvariants(unittest.TestCase):
+    def test_early_finished_branch_cache_matches_exact_ingested_tokens(self):
+        class FakeTokenizer:
+            eos_token_id = 2
+
+            def encode(self, text: str, add_special_tokens: bool = False):
+                return [10, 11]
+
+            def decode(self, ids: list[int]):
+                return "".join(f"t{i}" for i in ids)
+
+        class FakeModel:
+            class args:
+                class text:
+                    loop_config = {"num_passes": 3}
+
+            def __call__(self, x, cache):
+                arr = x.tolist()
+                batch_size = len(arr)
+                if isinstance(cache[0], _FakeBatchCache):
+                    for bi in range(batch_size):
+                        cache[0].slot_tokens[bi].extend(arr[bi])
+                else:
+                    cache[0].tokens.extend(arr[0])
+
+                vocab = 16
+                rows = []
+                for bi in range(batch_size):
+                    row = [-10.0] * vocab
+                    if bi == 0 and len(cache[0].slot_tokens[bi]) >= 3:
+                        row[2] = 10.0  # Branch 0 hits EOS early
+                    else:
+                        row[5] = 10.0
+                    rows.append(row)
+                return mx.array(rows, dtype=mx.float32)[:, None, :]
+
+        e = eng_mod.InklingLoomEngine()
+        e.status = "ready"
+        e.model = FakeModel()
+        e.tokenizer = FakeTokenizer()
+        e.bos_token_id = 1
+        e.has_loop_control = True
+
+        init_rows = [-10.0] * 16
+        init_rows[4] = 10.0
+        init_lp = mx.array(init_rows, dtype=mx.float32)
+        init_lp = init_lp - mx.logsumexp(init_lp)
+        parent_cache = [_FakeSingleCache([1, 10, 11])]
+
+        with (
+            mock.patch.object(
+                e,
+                "_eval_last_token_logits",
+                return_value=(init_lp, parent_cache, 0, 1.0),
+            ),
+            mock.patch.object(eng_mod.mx, "eval", return_value=None),
+            mock.patch.object(eng_mod.mx, "clear_cache", return_value=None),
+        ):
+            params = eng_mod.SampleParams(n=2, max_tokens=6, temperature=0.0)
+            events = list(e.generate_branches_stream("hi", params, threading.Event()))
+
+        self.assertTrue(any(ev.get("type") == "done" for ev in events))
+        self.assertGreaterEqual(len(e.prefix_cache._store), 2)
+        for (_, key_tokens), cached_list in e.prefix_cache._store.items():
+            ingested = tuple(cached_list[0].tokens)
+            self.assertEqual(
+                ingested,
+                key_tokens,
+                f"Corrupted cache: stored under {key_tokens} but cache actually ingested {ingested}",
+            )
+
+    def test_raw_stream_detokenizer_preserves_leading_spaces_and_utf8(self):
+        class FakeUtf8Tokenizer:
+            _map = {
+                1: " hello",
+                2: " world",
+                3: "\ufffd",  # incomplete byte piece
+                4: "é",
+            }
+
+            def decode(self, ids: list[int]):
+                if ids == [1]:
+                    return " hello"
+                if ids == [1, 2]:
+                    return " hello world"
+                if ids == [1, 2, 3]:
+                    return " hello world\ufffd"
+                if ids == [1, 2, 3, 4]:
+                    return " hello worldé"
+                return ""
+
+        detok = eng_mod.RawStreamDetokenizer(FakeUtf8Tokenizer())
+        detok.add_token(1)
+        self.assertEqual(detok.last_segment, " hello")
+        detok.add_token(2)
+        self.assertEqual(detok.last_segment, " world")
+        detok.add_token(3)
+        self.assertEqual(detok.last_segment, "")  # Holds incomplete UTF-8 until resolved
+        detok.add_token(4)
+        self.assertEqual(detok.last_segment, "é")
+
+
+if __name__ == "__main__":
+    unittest.main()

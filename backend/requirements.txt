@@ -1,8 +1,11 @@
-# Inky backend dependencies (Apple Silicon / MLX)
+# Inky backend dependencies
 fastapi>=0.115.0
 uvicorn[standard]>=0.32.0
 pydantic>=2.9.0
-huggingface-hub>=0.26.0
-mlx>=0.24.0
+
+# Apple Silicon local MLX engine (optional on Windows/Linux — use INKY_API_BASE with llama-server or vLLM)
+huggingface-hub>=0.26.0 ; sys_platform == "darwin" and platform_machine == "arm64"
+mlx>=0.24.0 ; sys_platform == "darwin" and platform_machine == "arm64"
 # Native Metal support for thinkingmachines/Inkling-2-Mini-Base (inkling2_loop)
-mlx-lm @ git+https://github.com/ml-explore/mlx-lm.git@refs/pull/2086/head
+mlx-lm @ git+https://github.com/ml-explore/mlx-lm.git@refs/pull/2086/head ; sys_platform == "darwin" and platform_machine == "arm64"
+

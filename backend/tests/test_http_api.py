@@ -1,0 +1,360 @@
+"""Boundary-level HTTP tests against FastAPI `server.app` with zero GPU/MLX required."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote
+
+# Force non-MLX initialization before importing server so this suite runs anywhere (CI, sandbox, Linux, Windows).
+os.environ.setdefault("INKY_LAZY_LOAD", "1")
+os.environ.setdefault("INKY_BACKEND", "openai")
+os.environ.setdefault("INKY_API_BASE", "http://127.0.0.1:1/v1")
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from params import BackendCapabilities, NullPrefixCache, SampleParams  # noqa: E402
+import server  # noqa: E402
+import store  # noqa: E402
+
+
+async def _asgi_request(
+    app,
+    method: str,
+    raw_path: bytes,
+    body: bytes = b"",
+    headers: list[tuple[bytes, bytes]] | None = None,
+) -> tuple[int, dict[str, str], bytes]:
+    """Raw ASGI request helper preserving raw_path bytes and handling disconnect cleanly."""
+    req_headers = list(headers or [])
+    if body and not any(k.lower() == b"content-type" for k, _ in req_headers):
+        req_headers.append((b"content-type", b"application/json"))
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method.upper(),
+        "scheme": "http",
+        "path": unquote(raw_path.decode("latin1")),
+        "raw_path": raw_path,
+        "query_string": b"",
+        "headers": req_headers,
+        "client": ("127.0.0.1", 12345),
+        "server": ("127.0.0.1", 8765),
+    }
+
+    status_code = 500
+    resp_headers: dict[str, str] = {}
+    chunks: list[bytes] = []
+    sent_body = False
+    disconnect = asyncio.Event()
+
+    async def receive():
+        nonlocal sent_body
+        if not sent_body:
+            sent_body = True
+            return {"type": "http.request", "body": body, "more_body": False}
+        await disconnect.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        nonlocal status_code
+        if message["type"] == "http.response.start":
+            status_code = message["status"]
+            for k, v in message.get("headers", []):
+                resp_headers[k.decode("latin1").lower()] = v.decode("latin1")
+        elif message["type"] == "http.response.body":
+            chunks.append(message.get("body", b""))
+            if not message.get("more_body", False):
+                disconnect.set()
+
+    await app(scope, receive, send)
+    return status_code, resp_headers, b"".join(chunks)
+
+
+class _FakeEngine:
+    """In-memory engine implementing Inky's backend contract for fast HTTP boundary tests."""
+
+    def __init__(self, loop_control: bool = False):
+        self.backend_name = "fake"
+        self.model_id = "fake/test-base"
+        self.status = "ready"
+        self.error = None
+        self.default_num_passes = 3 if loop_control else 1
+        self.prefix_cache = NullPrefixCache()
+        self.capabilities = BackendCapabilities(
+            logprobs=True,
+            loopControl=loop_control,
+            forcedFirstToken=loop_control,
+            prefixCache=loop_control,
+        )
+        self.last_params: SampleParams | None = None
+
+    def get_status(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "modelId": self.model_id,
+            "backend": self.backend_name,
+            "capabilities": self.capabilities.to_dict(),
+            "error": self.error,
+            "loadSeconds": 0.01,
+            "defaultNumPasses": self.default_num_passes,
+            "activeMemoryGb": 0.0,
+            "peakMemoryGb": 0.0,
+            "prefixCacheEntries": 0,
+            "prefixCacheMb": 0.0,
+            "batchedDecode": True,
+        }
+
+    def compute_loop_diff(self, prefix: str, token_ids: list[int], prepend_bos: bool = True):
+        return {
+            "elapsedMs": 1.0,
+            "tokens": [
+                {
+                    "tokenId": tid,
+                    "klBits": 0.5,
+                    "p1Prob": 0.3,
+                    "p3Prob": 0.5,
+                    "probDelta": 0.2,
+                    "top1Changed": False,
+                    "p1Top1": "a",
+                    "p3Top1": "a",
+                }
+                for tid in token_ids
+            ],
+        }
+
+    def generate_branches_stream(self, prompt: str, params: SampleParams, cancel_event):
+        self.last_params = params
+        yield {
+            "type": "meta",
+            "promptTokens": 4,
+            "cachedTokens": 0,
+            "prefillMs": 1.0,
+            "n": params.n,
+            "numPasses": params.num_passes,
+        }
+        tok_text = params.forced_first_token_text or " world"
+        yield {
+            "type": "step",
+            "step": 0,
+            "items": [
+                {
+                    "branchIndex": i,
+                    "tokenId": 42 + i,
+                    "text": tok_text,
+                    "tokenStr": tok_text,
+                    "logprob": -0.2,
+                    "prob": 0.8187,
+                    "entropy": 0.6,
+                    "topK": [{"id": 42 + i, "text": tok_text, "logprob": -0.2, "prob": 0.8187}],
+                    "finished": True,
+                    "finishReason": "length",
+                }
+                for i in range(params.n)
+            ],
+        }
+        yield {
+            "type": "done",
+            "totalTokens": params.n,
+            "tokensPerSec": 100.0,
+            "elapsedSec": 0.01,
+            "batched": True,
+            "cancelled": False,
+        }
+
+
+class TestStaticSecurityAndCors(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._orig_dist = server.FRONTEND_DIST
+        dist = Path(self._tmp.name)
+        (dist / "index.html").write_text("<!doctype html><title>Inky</title>", encoding="utf-8")
+        (dist / "manifest.webmanifest").write_text('{"name":"Inky"}', encoding="utf-8")
+        server.FRONTEND_DIST = dist
+
+    def tearDown(self):
+        server.FRONTEND_DIST = self._orig_dist
+        self._tmp.cleanup()
+
+    def test_serve_spa_blocks_absolute_and_traversal_paths(self):
+        index_bytes = (server.FRONTEND_DIST / "index.html").read_bytes()
+        for raw_path in (
+            b"//etc/hosts",
+            b"///etc/hosts",
+            b"/..%2f..%2fREADME.md",
+            b"/../../README.md",
+            b"/../package.json",
+            b"/%2e%2e/%2e%2e/README.md",
+        ):
+            status, _, body = asyncio.run(_asgi_request(server.app, "GET", raw_path))
+            self.assertEqual(status, 200, f"Unexpected status for {raw_path!r}")
+            self.assertEqual(body, index_bytes, f"Traversal escaped dist/ for {raw_path!r}")
+
+    def test_serve_spa_serves_valid_dist_file(self):
+        manifest = server.FRONTEND_DIST / "manifest.webmanifest"
+        status, _, body = asyncio.run(_asgi_request(server.app, "GET", b"/manifest.webmanifest"))
+        self.assertEqual(status, 200)
+        self.assertEqual(body, manifest.read_bytes())
+
+    def test_unknown_api_route_returns_404_not_spa(self):
+        status, _, _ = asyncio.run(_asgi_request(server.app, "GET", b"/api/does-not-exist"))
+        self.assertEqual(status, 404)
+
+    def test_no_wildcard_cors_headers(self):
+        orig_engine = server.engine
+        server.engine = _FakeEngine(loop_control=False)
+        try:
+            status, headers, _ = asyncio.run(
+                _asgi_request(
+                    server.app,
+                    "GET",
+                    b"/api/status",
+                    headers=[(b"origin", b"https://evil.example")],
+                )
+            )
+            self.assertEqual(status, 200)
+            self.assertNotIn("access-control-allow-origin", headers)
+            self.assertNotIn("access-control-allow-credentials", headers)
+        finally:
+            server.engine = orig_engine
+
+
+class TestTreeCrudAndCapabilities(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._orig_data_dir = store.DATA_DIR
+        self._orig_engine = server.engine
+        store.DATA_DIR = Path(self._tmp.name)
+
+    def tearDown(self):
+        store.DATA_DIR = self._orig_data_dir
+        server.engine = self._orig_engine
+        self._tmp.cleanup()
+
+    def test_tree_crud_lifecycle_and_safe_id_sanitization(self):
+        # Create
+        status, _, body = asyncio.run(
+            _asgi_request(
+                server.app,
+                "POST",
+                b"/api/trees",
+                body=json.dumps({"title": "Test Story", "rootText": "Once upon a time"}).encode(),
+            )
+        )
+        self.assertEqual(status, 200)
+        created = json.loads(body)
+        tid = created["id"]
+        self.assertEqual(created["title"], "Test Story")
+
+        # Read
+        status, _, body = asyncio.run(_asgi_request(server.app, "GET", f"/api/trees/{tid}".encode()))
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["id"], tid)
+
+        # Update
+        created["title"] = "Renamed Story"
+        status, _, body = asyncio.run(
+            _asgi_request(
+                server.app,
+                "PUT",
+                f"/api/trees/{tid}".encode(),
+                body=json.dumps(created).encode(),
+            )
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["title"], "Renamed Story")
+
+        # Safe ID sanitization: traversal characters cannot escape DATA_DIR
+        evil_payload = dict(created)
+        evil_payload["id"] = "../../escaped"
+        saved = store.save_tree(evil_payload)
+        self.assertEqual(saved["id"], "../../escaped")
+        saved_files = list(store.DATA_DIR.glob("*.json"))
+        for p in saved_files:
+            self.assertTrue(p.resolve().is_relative_to(store.DATA_DIR.resolve()))
+
+        # Delete
+        status, _, _ = asyncio.run(_asgi_request(server.app, "DELETE", f"/api/trees/{tid}".encode()))
+        self.assertEqual(status, 200)
+        status, _, _ = asyncio.run(_asgi_request(server.app, "GET", f"/api/trees/{tid}".encode()))
+        self.assertEqual(status, 404)
+
+    def test_capabilities_contract_and_loop_gating(self):
+        # Backend WITHOUT loop control
+        fake = _FakeEngine(loop_control=False)
+        server.engine = fake
+
+        status, _, body = asyncio.run(_asgi_request(server.app, "GET", b"/api/status"))
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertEqual(data["backend"], "fake")
+        self.assertFalse(data["capabilities"]["loopControl"])
+        self.assertTrue(data["capabilities"]["logprobs"])
+
+        # /api/loop-diff and loop_race must cleanly return HTTP 400
+        status, _, _ = asyncio.run(
+            _asgi_request(
+                server.app,
+                "POST",
+                b"/api/loop-diff",
+                body=json.dumps({"prefix": "hi", "tokenIds": [1, 2]}).encode(),
+            )
+        )
+        self.assertEqual(status, 400)
+
+        status, _, _ = asyncio.run(
+            _asgi_request(
+                server.app,
+                "POST",
+                b"/api/generate",
+                body=json.dumps({"prompt": "hi", "mode": "loop_race"}).encode(),
+            )
+        )
+        self.assertEqual(status, 400)
+
+        # Normal SSE generation succeeds and forwards forcedFirstTokenText
+        status, headers, body = asyncio.run(
+            _asgi_request(
+                server.app,
+                "POST",
+                b"/api/generate",
+                body=json.dumps(
+                    {"prompt": "Hello", "n": 2, "maxTokens": 4, "forcedFirstTokenText": " moon"}
+                ).encode(),
+            )
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("text/event-stream", headers.get("content-type", ""))
+        sse_text = body.decode("utf-8")
+        self.assertIn("event: meta", sse_text)
+        self.assertIn("event: step", sse_text)
+        self.assertIn("event: done", sse_text)
+        self.assertIsNotNone(fake.last_params)
+        self.assertEqual(fake.last_params.forced_first_token_text, " moon")
+
+        # Backend WITH loop control allows /api/loop-diff
+        server.engine = _FakeEngine(loop_control=True)
+        status, _, body = asyncio.run(
+            _asgi_request(
+                server.app,
+                "POST",
+                b"/api/loop-diff",
+                body=json.dumps({"prefix": "hi", "tokenIds": [1, 2]}).encode(),
+            )
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(len(json.loads(body)["tokens"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

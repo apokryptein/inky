@@ -22,6 +22,7 @@ interface ScopeViewProps {
   promptText: string;
   sampler: SamplerConfig;
   modelReady: boolean;
+  loopControl?: boolean;
   onSamplerChange: (next: SamplerConfig) => void;
   onAdoptTextBranch: (
     text: string,
@@ -50,6 +51,7 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
   promptText,
   sampler,
   modelReady,
+  loopControl = true,
   onSamplerChange,
   onAdoptTextBranch,
   onForkFromTokenId,
@@ -82,7 +84,7 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
         probeNextTokens({
           prompt: promptText,
           topK: 8,
-          loopLens: true,
+          loopLens: loopControl,
           prependBos: sampler.prependBos,
         }),
       ]);
@@ -99,7 +101,7 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
   useEffect(() => {
     loadDiagnostics();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [promptText, coneDepth, sampler.numPasses, modelReady]);
+  }, [promptText, coneDepth, sampler.numPasses, modelReady, loopControl]);
 
   const runLoopRace = async () => {
     if (!modelReady || racing) return;
@@ -243,23 +245,29 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
           </div>
         </section>
 
-        {/* Panel 2: Loop Passes (1 -> 2 -> 3) + Loop Strength */}
+        {/* Panel 2: Loop Passes (1 -> 2 -> 3) + Loop Strength, or single Next-Word Odds when loopControl=false */}
         <section className="scope-card">
           <div className="scope-card-head">
             <div className="scope-card-title">
               <Layers size={14} />
-              <span>Loop Passes (1 → 2 → 3)</span>
+              <span>{loopControl ? "Loop Passes (1 → 2 → 3)" : "Next-Word Odds"}</span>
             </div>
-            {waterfall?.passes && (
+            {loopControl && waterfall?.passes ? (
               <span className="scope-meta" title="Next-word uncertainty across passes">
                 {waterfall.passes.map((p) => `${p.entropy.toFixed(1)}b`).join(" → ")}
               </span>
-            )}
+            ) : waterfall?.entropy !== undefined ? (
+              <span className="scope-meta" title="Next-word uncertainty">
+                Uncertainty {waterfall.entropy.toFixed(1)}b
+              </span>
+            ) : null}
           </div>
 
           {wfLoading && !waterfall ? (
-            <div className="scope-placeholder">Comparing passes…</div>
-          ) : waterfall?.passes ? (
+            <div className="scope-placeholder">
+              {loopControl ? "Comparing passes…" : "Sampling next-word odds…"}
+            </div>
+          ) : loopControl && waterfall?.passes ? (
             <div className="wf-cols">
               {waterfall.passes.map((pass) => (
                 <div key={pass.numPasses} className="wf-col">
@@ -309,100 +317,129 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
                 </div>
               ))}
             </div>
+          ) : waterfall?.topK || waterfall?.passes?.[0]?.topK ? (
+            <div className="wf-rows">
+              {(waterfall.topK ?? waterfall.passes?.[0]?.topK ?? []).slice(0, 8).map((opt) => {
+                const pct = opt.prob * 100;
+                return (
+                  <button
+                    key={opt.id}
+                    className="wf-row"
+                    onClick={() => onForkFromTokenId(opt.id, opt.text)}
+                  >
+                    <div
+                      className="wf-bar"
+                      style={{
+                        width: `${Math.min(100, pct)}%`,
+                        backgroundColor: `color-mix(in srgb, ${probAccentColor(opt.prob)} 18%, transparent)`,
+                      }}
+                    />
+                    <code className="wf-glyph">
+                      {formatTokenVisible(opt.text)}
+                    </code>
+                    <span className="wf-pct">{pct.toFixed(1)}%</span>
+                  </button>
+                );
+              })}
+            </div>
           ) : null}
 
-          <div className="steer-box">
-            <div className="steer-head">
-              <Sliders size={13} />
-              <span>Loop Strength</span>
-              <span className="steer-val">
-                {sampler.loopAlpha === 0
-                  ? "Default (0.0)"
-                  : sampler.loopAlpha > 0
-                    ? `Stronger (+${sampler.loopAlpha.toFixed(1)})`
-                    : `Lighter (${sampler.loopAlpha.toFixed(1)})`}
-              </span>
+          {loopControl && (
+            <div className="steer-box">
+              <div className="steer-head">
+                <Sliders size={13} />
+                <span>Loop Strength</span>
+                <span className="steer-val">
+                  {sampler.loopAlpha === 0
+                    ? "Default (0.0)"
+                    : sampler.loopAlpha > 0
+                      ? `Stronger (+${sampler.loopAlpha.toFixed(1)})`
+                      : `Lighter (${sampler.loopAlpha.toFixed(1)})`}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={-1.0}
+                max={1.4}
+                step={0.1}
+                value={sampler.loopAlpha}
+                onChange={(e) =>
+                  onSamplerChange({ ...sampler, loopAlpha: Number(e.target.value) })
+                }
+              />
+              <div className="steer-hint">
+                Amplifies or softens the difference between 3 passes and 1 pass when generating branches.
+              </div>
             </div>
-            <input
-              type="range"
-              min={-1.0}
-              max={1.4}
-              step={0.1}
-              value={sampler.loopAlpha}
-              onChange={(e) =>
-                onSamplerChange({ ...sampler, loopAlpha: Number(e.target.value) })
-              }
-            />
-            <div className="steer-hint">
-              Amplifies or softens the difference between 3 passes and 1 pass when generating branches.
-            </div>
-          </div>
+          )}
         </section>
       </div>
 
-      {/* Panel 3: Compare Loop Passes side-by-side */}
-      <section className="scope-card race-card">
-        <div className="scope-card-head">
-          <div className="scope-card-title">
-            <Layers size={14} />
-            <span>Compare Loop Passes</span>
-          </div>
-          {racing ? (
-            <button
-              className="btn-danger btn-sm"
-              onClick={() => raceAbort?.abort()}
-            >
-              <Square size={12} /> Stop
-            </button>
-          ) : (
-            <button
-              className="btn-primary btn-sm"
-              disabled={!modelReady}
-              onClick={runLoopRace}
-            >
-              <Play size={12} /> Generate 1–4 Passes
-            </button>
-          )}
-        </div>
-
-        <div className="race-grid">
-          {raceLanes.map((lane) => (
-            <div key={lane.passes} className="race-lane">
-              <div className="race-lane-head">
-                <span className="race-lane-label">{lane.label}</span>
-                {lane.text && !racing && (
-                  <button
-                    className="btn-secondary btn-xs"
-                    onClick={() =>
-                      onAdoptTextBranch(lane.text, lane.tokens, {
-                        numPasses: lane.passes,
-                      })
-                    }
-                  >
-                    Use Branch
-                  </button>
-                )}
-              </div>
-              <div className="race-lane-body">
-                {lane.text ? (
-                  <>
-                    {lane.text.replace(/^ /, "").replace(/<\|endoftext\|>/g, "")}
-                    {lane.text.includes("<|endoftext|>") && (
-                      <span className="eos-badge" title="<|endoftext|>">
-                        END
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  <span className="race-placeholder">
-                    Generate side-by-side continuations at 1, 2, 3, and 4 loop passes from your current cursor.
-                  </span>
-                )}
-              </div>
+      {/* Panel 3: Compare Loop Passes side-by-side (only on loop-capable backends) */}
+      {loopControl && (
+        <section className="scope-card race-card">
+          <div className="scope-card-head">
+            <div className="scope-card-title">
+              <Layers size={14} />
+              <span>Compare Loop Passes</span>
             </div>
-          ))}
-        </div>
-      </section>
+            {racing ? (
+              <button
+                className="btn-danger btn-sm"
+                onClick={() => raceAbort?.abort()}
+              >
+                <Square size={12} /> Stop
+              </button>
+            ) : (
+              <button
+                className="btn-primary btn-sm"
+                disabled={!modelReady}
+                onClick={runLoopRace}
+              >
+                <Play size={12} /> Generate 1–4 Passes
+              </button>
+            )}
+          </div>
+
+          <div className="race-grid">
+            {raceLanes.map((lane) => (
+              <div key={lane.passes} className="race-lane">
+                <div className="race-lane-head">
+                  <span className="race-lane-label">{lane.label}</span>
+                  {lane.text && !racing && (
+                    <button
+                      className="btn-secondary btn-xs"
+                      onClick={() =>
+                        onAdoptTextBranch(lane.text, lane.tokens, {
+                          numPasses: lane.passes,
+                        })
+                      }
+                    >
+                      Use Branch
+                    </button>
+                  )}
+                </div>
+                <div className="race-lane-body">
+                  {lane.text ? (
+                    <>
+                      {lane.text.replace(/^ /, "").replace(/<\|endoftext\|>/g, "")}
+                      {lane.text.includes("<|endoftext|>") && (
+                        <span className="eos-badge" title="<|endoftext|>">
+                          END
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="race-placeholder">
+                      Generate side-by-side continuations at 1, 2, 3, and 4 loop passes from your current cursor.
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 };

@@ -51,6 +51,7 @@ export interface LoomNode {
   sampler?: Partial<SamplerConfig> | null;
   meta?: {
     finishReason?: string | null;
+    modelId?: string;
     numPasses?: number;
     loopAlpha?: number;
     forcedToken?: string;
@@ -79,19 +80,29 @@ export interface TreeSummary {
   updatedAt: number;
 }
 
+export interface BackendCapabilities {
+  logprobs: boolean;
+  loopControl: boolean;
+  forcedFirstToken: boolean;
+  prefixCache: boolean;
+}
+
 export interface ModelStatus {
   status: "idle" | "loading" | "ready" | "error";
   error: string | null;
   modelId: string;
+  backend?: string;
+  apiBase?: string;
+  capabilities?: BackendCapabilities;
   loadSeconds: number | null;
   defaultNumPasses: number;
-  bosTokenId: number | null;
-  eosTokenId: number | null;
-  activeMemoryGb: number;
-  peakMemoryGb: number;
-  prefixCacheEntries: number;
-  prefixCacheMb: number;
-  batchedDecode: boolean | null;
+  bosTokenId?: number | null;
+  eosTokenId?: number | null;
+  activeMemoryGb?: number;
+  peakMemoryGb?: number;
+  prefixCacheEntries?: number;
+  prefixCacheMb?: number;
+  batchedDecode?: boolean | null;
 }
 
 export interface ProbePass {

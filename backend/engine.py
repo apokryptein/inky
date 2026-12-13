@@ -16,7 +16,6 @@ import math
 import threading
 import time
 from collections import OrderedDict
-from dataclasses import dataclass, field
 from typing import Any, Generator, Iterable
 
 import mlx.core as mx
@@ -28,6 +27,8 @@ from mlx_lm.models.cache import (
     RotatingKVCache,
     make_prompt_cache,
 )
+
+from params import BackendCapabilities, SampleParams
 
 MODEL_ID = "thinkingmachines/Inkling-2-Mini-Base"
 
@@ -127,24 +128,6 @@ class PrefixCacheStore:
         self._store.move_to_end(key)
         while len(self._store) > self.max_entries:
             self._store.popitem(last=False)
-
-
-@dataclass
-class SampleParams:
-    n: int = 4
-    max_tokens: int = 96
-    temperature: float = 0.85
-    top_p: float = 0.95
-    min_p: float = 0.03
-    top_k: int = 0
-    repetition_penalty: float = 1.0
-    top_logprobs: int = 10
-    num_passes: int = 3
-    loop_alpha: float = 0.0
-    stop_strings: list[str] = field(default_factory=list)
-    seed: int | None = None
-    forced_first_token_id: int | None = None
-    prepend_bos: bool = True
 
 
 def _apply_repetition_penalty(
@@ -277,6 +260,8 @@ class RawStreamDetokenizer:
 
 
 class InklingLoomEngine:
+    backend_name = "mlx"
+
     def __init__(self, model_id: str = MODEL_ID):
         self.model_id = model_id
         self.model = None
@@ -286,10 +271,20 @@ class InklingLoomEngine:
         self.error: str | None = None
         self.load_seconds: float | None = None
         self.default_num_passes: int = 3
+        self.has_loop_control: bool = True
         self.supports_batch: bool | None = None
         self.prefix_cache = PrefixCacheStore(max_entries=24)
         self._gpu_lock = threading.Lock()
         self._token_decode_cache: dict[int, str] = {}
+
+    @property
+    def capabilities(self) -> BackendCapabilities:
+        return BackendCapabilities(
+            logprobs=True,
+            loopControl=self.has_loop_control,
+            forcedFirstToken=True,
+            prefixCache=True,
+        )
 
     def load_model(self) -> None:
         if self.status in ("loading", "ready"):
@@ -310,9 +305,14 @@ class InklingLoomEngine:
                 except Exception:
                     pass
             self.bos_token_id = int(bos) if bos is not None else None
-            loop_cfg = getattr(model.args.text, "loop_config", None)
+            text_args = getattr(model.args, "text", model.args)
+            loop_cfg = getattr(text_args, "loop_config", None)
             if loop_cfg and "num_passes" in loop_cfg:
                 self.default_num_passes = int(loop_cfg["num_passes"])
+                self.has_loop_control = True
+            else:
+                self.default_num_passes = 1
+                self.has_loop_control = False
             self.load_seconds = round(time.perf_counter() - t0, 2)
             self.status = "ready"
         except Exception as exc:
@@ -332,6 +332,7 @@ class InklingLoomEngine:
             "status": self.status,
             "error": self.error,
             "modelId": self.model_id,
+            "backend": self.backend_name,
             "loadSeconds": self.load_seconds,
             "defaultNumPasses": self.default_num_passes,
             "bosTokenId": self.bos_token_id,
@@ -341,6 +342,7 @@ class InklingLoomEngine:
             "prefixCacheEntries": len(self.prefix_cache),
             "prefixCacheMb": round(self.prefix_cache.total_bytes() / (1024**2), 1),
             "batchedDecode": self.supports_batch,
+            "capabilities": self.capabilities.to_dict(),
         }
 
     def decode_single_token(self, token_id: int) -> str:
@@ -377,7 +379,8 @@ class InklingLoomEngine:
         return [{"id": tid, "text": self.decode_single_token(tid)} for tid in ids]
 
     def _set_num_passes(self, num_passes: int) -> int:
-        loop_cfg = getattr(self.model.args.text, "loop_config", None)
+        text_args = getattr(self.model.args, "text", self.model.args)
+        loop_cfg = getattr(text_args, "loop_config", None)
         if loop_cfg is None:
             return self.default_num_passes
         prev = int(loop_cfg["num_passes"])
