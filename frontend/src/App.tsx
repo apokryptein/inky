@@ -1022,6 +1022,7 @@ export default function App() {
 
   // Inline New Loom creation (zero browser window.prompt!)
   const handleCreateNamedTree = async (titleInput?: string) => {
+    window.getSelection()?.removeAllRanges();
     const clean = (titleInput ?? newLoomTitle).trim() || `Loom ${trees.length + 1}`;
     const created = await createTree(clean, "");
     setTree(created);
@@ -1034,6 +1035,7 @@ export default function App() {
   };
 
   const handleOpenTree = async (treeId: string) => {
+    window.getSelection()?.removeAllRanges();
     setTree(await getTree(treeId));
     setHoistRootId(null);
     setLastGenStats(null);
@@ -1041,6 +1043,7 @@ export default function App() {
   };
 
   const handleDeleteTree = async (treeId: string) => {
+    window.getSelection()?.removeAllRanges();
     await deleteTree(treeId);
     const res = await listTrees();
     setTrees(res.trees);
@@ -1134,9 +1137,11 @@ export default function App() {
       }
 
       const target = e.target as HTMLElement;
+      const inRangeInput =
+        target.tagName === "INPUT" && (target as HTMLInputElement).type === "range";
       const inInput =
         target.tagName === "TEXTAREA" ||
-        target.tagName === "INPUT" ||
+        (target.tagName === "INPUT" && !inRangeInput) ||
         target.isContentEditable;
 
       // macOS Undo / Redo (⌘Z / ⇧⌘Z) outside text inputs
@@ -1249,7 +1254,9 @@ export default function App() {
       }
 
       // Vertical time (↑/↓) & horizontal branch selection/stepping (←/→)
+      // (preserve native arrow scrubbing when a range slider is focused)
       if (
+        !inRangeInput &&
         (mode === "loom" || mode === "map") &&
         treeRef.current &&
         ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)

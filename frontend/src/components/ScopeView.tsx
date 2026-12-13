@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   GitBranch,
@@ -319,47 +319,70 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
   const [raceLanes, setRaceLanes] = useState<RaceLane[]>(INITIAL_LANES);
   const [racing, setRacing] = useState(false);
   const [raceAbort, setRaceAbort] = useState<AbortController | null>(null);
+  const diagSeqRef = useRef(0);
+  const coneSeqRef = useRef(0);
 
-  const loadDiagnostics = async () => {
-    if (fixtureCone || fixtureWaterfall) {
-      if (fixtureCone) setCone(fixtureCone);
-      if (fixtureWaterfall) setWaterfall(fixtureWaterfall);
+  const loadProbe = async () => {
+    if (fixtureWaterfall) {
+      setWaterfall(fixtureWaterfall);
       return;
     }
     if (!modelReady) return;
-    setConeLoading(true);
+    const seq = ++diagSeqRef.current;
     setWfLoading(true);
     try {
-      const [c, wf] = await Promise.all([
-        fetchCone({
-          prompt: promptText,
-          depth: coneDepth,
-          maxChildren: 3,
-          topP: 0.85,
-          numPasses: sampler.numPasses,
-          prependBos: sampler.prependBos,
-        }),
-        probeNextTokens({
-          prompt: promptText,
-          topK: 32,
-          loopLens: loopControl,
-          prependBos: sampler.prependBos,
-        }),
-      ]);
-      setCone(c);
-      setWaterfall(wf);
+      const wf = await probeNextTokens({
+        prompt: promptText,
+        topK: 32,
+        loopLens: loopControl,
+        prependBos: sampler.prependBos,
+      });
+      if (seq === diagSeqRef.current) setWaterfall(wf);
     } catch {
       // handled in empty state
     } finally {
-      setConeLoading(false);
-      setWfLoading(false);
+      if (seq === diagSeqRef.current) setWfLoading(false);
     }
   };
 
+  const loadCone = async () => {
+    if (fixtureCone) {
+      setCone(fixtureCone);
+      return;
+    }
+    if (!modelReady) return;
+    const seq = ++coneSeqRef.current;
+    setConeLoading(true);
+    try {
+      const c = await fetchCone({
+        prompt: promptText,
+        depth: coneDepth,
+        maxChildren: 3,
+        topP: 0.85,
+        numPasses: loopControl ? inspectPass : sampler.numPasses,
+        prependBos: sampler.prependBos,
+      });
+      if (seq === coneSeqRef.current) setCone(c);
+    } catch {
+      // handled in empty state
+    } finally {
+      if (seq === coneSeqRef.current) setConeLoading(false);
+    }
+  };
+
+  const loadDiagnostics = async () => {
+    await Promise.all([loadProbe(), loadCone()]);
+  };
+
   useEffect(() => {
-    loadDiagnostics();
+    loadProbe();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [promptText, coneDepth, sampler.numPasses, modelReady, loopControl, fixtureCone, fixtureWaterfall]);
+  }, [promptText, modelReady, loopControl, sampler.prependBos, fixtureWaterfall]);
+
+  useEffect(() => {
+    loadCone();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [promptText, coneDepth, inspectPass, sampler.numPasses, modelReady, loopControl, sampler.prependBos, fixtureCone]);
 
   const liveSpectrum = useMemo(
     () =>

@@ -4849,6 +4849,26 @@ input[type="range"] {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  padding: 2px 4px;
+  border-radius: 5px;
+  background: var(--bg-card);
+  box-shadow: -8px 0 10px var(--bg-card);
+  position: relative;
+  z-index: 2;
+}
+
+.tok-span.heatmap-on.tok-join-left {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  padding-left: 0;
+  margin-left: 0;
+}
+
+.tok-span.heatmap-on.tok-join-right {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  padding-right: 0;
+  margin-right: 0;
 }
 
 .drawer-confirm-btn {

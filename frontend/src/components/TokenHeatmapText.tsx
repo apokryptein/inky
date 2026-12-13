@@ -80,6 +80,55 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
       )
     : 0;
 
+  // Coalesce multi-subword BPE words (e.g. " Acoust" + "ic") so visual highlights
+  // underline whole words cleanly instead of jagged subword shards, while preserving
+  // exact per-token hover telemetry and click-to-fork surgery!
+  const wordGroupProb: number[] = new Array(node.tokens.length);
+  const wordGroupKl: (number | undefined)[] = new Array(node.tokens.length);
+  const wordGroupTop1Flip: (boolean | undefined)[] = new Array(node.tokens.length);
+  const wordJoinLeft: boolean[] = new Array(node.tokens.length).fill(false);
+  const wordJoinRight: boolean[] = new Array(node.tokens.length).fill(false);
+  let gi = 0;
+  while (gi < node.tokens.length) {
+    const t0 = node.tokens[gi];
+    if (SPECIAL_TOKEN_RE.test(t0.text.trim()) || !/[A-Za-z0-9]/.test(t0.text)) {
+      wordGroupProb[gi] = t0.prob;
+      wordGroupKl[gi] = t0.klBits;
+      wordGroupTop1Flip[gi] = t0.top1Changed;
+      gi++;
+      continue;
+    }
+    let gj = gi + 1;
+    let jointProb = t0.prob;
+    let maxKl = t0.klBits;
+    let anyFlip = t0.top1Changed;
+    while (gj < node.tokens.length) {
+      const tn = node.tokens[gj];
+      // Continuation subword starts directly with a letter/digit/apostrophe (no leading space/newline)
+      if (
+        !SPECIAL_TOKEN_RE.test(tn.text.trim()) &&
+        /^[A-Za-z0-9'’]/.test(tn.text)
+      ) {
+        jointProb *= tn.prob;
+        if (tn.klBits !== undefined) {
+          maxKl = maxKl === undefined ? tn.klBits : Math.max(maxKl, tn.klBits);
+        }
+        if (tn.top1Changed) anyFlip = true;
+        gj++;
+      } else {
+        break;
+      }
+    }
+    for (let k = gi; k < gj; k++) {
+      wordGroupProb[k] = jointProb;
+      wordGroupKl[k] = maxKl;
+      wordGroupTop1Flip[k] = anyFlip;
+      if (k > gi) wordJoinLeft[k] = true;
+      if (k < gj - 1) wordJoinRight[k] = true;
+    }
+    gi = gj;
+  }
+
   const hoveredToken: TokenSpan | null =
     hoveredIdx !== null ? node.tokens[hoveredIdx] ?? null : null;
   const selectedToken: TokenSpan | null =
@@ -91,7 +140,12 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
         if (trimLeadingSpace && firstNonEmptyIdx > 0 && idx < firstNonEmptyIdx) {
           return null;
         }
-        const colors = tokenLensColors(tok.prob, tok.klBits, tok.top1Changed, lens);
+        const colors = tokenLensColors(
+          wordGroupProb[idx] ?? tok.prob,
+          wordGroupKl[idx],
+          wordGroupTop1Flip[idx],
+          lens
+        );
         const isSelected = selectedIdx === idx;
         const isExtHit = externalHighlightIdx === idx;
         const isFresh = Boolean(node.meta?.streaming && idx >= node.tokens.length - 3);
@@ -124,6 +178,8 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
             className={[
               "tok-span",
               !leadingWs && hasHighlight ? "heatmap-on" : "",
+              !leadingWs && wordJoinLeft[idx] ? "tok-join-left" : "",
+              !leadingWs && wordJoinRight[idx] ? "tok-join-right" : "",
               !leadingWs && lens === "surprise"
                 ? "lens-surprise"
                 : !leadingWs && lens === "loop"
@@ -169,6 +225,8 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
                   className={[
                     "tok-span",
                     hasHighlight ? "heatmap-on" : "",
+                    wordJoinLeft[idx] ? "tok-join-left" : "",
+                    wordJoinRight[idx] ? "tok-join-right" : "",
                     lens === "surprise"
                       ? "lens-surprise"
                       : lens === "loop"
