@@ -68,14 +68,15 @@
   --violet-soft: var(--sig-loop-soft);
   --rose: var(--sig-low);
 
-  --font-ui: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-ui: "Barlow", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-hud: "Barlow Condensed", "Barlow", sans-serif;
   --font-serif: "Newsreader", "Iowan Old Style", Georgia, serif;
   --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, monospace;
-  /* Per-theme prose voice (NERV defaults to crisp technical sans, never literary serif) */
-  --font-prose: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  /* NERV MAGI HUD: squared technical Barlow prose + Barlow Condensed HUD chrome */
+  --font-prose: "Barlow", -apple-system, BlinkMacSystemFont, sans-serif;
   --prose-size: 16.5px;
-  --prose-lh: 1.72;
-  --prose-tracking: -0.01em;
+  --prose-lh: 1.68;
+  --prose-tracking: 0.004em;
 }
 
 [data-theme="paper"] {
@@ -132,6 +133,7 @@
   --shadow-pop: 0 14px 36px rgba(58, 42, 24, 0.13);
   --scrollbar: rgba(58, 42, 24, 0.16);
   --scrollbar-hover: rgba(58, 42, 24, 0.3);
+  --font-ui: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-prose: "Newsreader", "Iowan Old Style", Georgia, serif;
   --prose-size: 20.5px;
   --prose-lh: 1.88;
@@ -192,10 +194,11 @@
   --shadow-pop: 0 12px 32px rgba(18, 18, 16, 0.22);
   --scrollbar: rgba(18, 18, 16, 0.24);
   --scrollbar-hover: rgba(18, 18, 16, 0.42);
-  --font-prose: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
-  --prose-size: 17px;
-  --prose-lh: 1.72;
-  --prose-tracking: -0.012em;
+  --font-ui: "IBM Plex Sans", "Helvetica Neue", -apple-system, sans-serif;
+  --font-prose: "IBM Plex Sans", "Helvetica Neue", -apple-system, sans-serif;
+  --prose-size: 16.5px;
+  --prose-lh: 1.7;
+  --prose-tracking: -0.01em;
 }
 
 [data-theme="hypercard"] {
@@ -252,10 +255,12 @@
   --shadow-pop: 3px 3px 0 #000000;
   --scrollbar: #000000;
   --scrollbar-hover: #000000;
-  --font-prose: "Geneva", "Helvetica Neue", -apple-system, BlinkMacSystemFont, sans-serif;
-  --prose-size: 16.5px;
+  --font-ui: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Courier Prime", "Courier New", ui-monospace, monospace;
+  --font-prose: "Courier Prime", "Courier New", ui-monospace, monospace;
+  --prose-size: 15.5px;
   --prose-lh: 1.66;
-  --prose-tracking: -0.005em;
+  --prose-tracking: -0.01em;
 }
 
 [data-theme="blueprint"] {
@@ -312,10 +317,12 @@
   --shadow-pop: 0 18px 44px rgba(2, 10, 24, 0.78);
   --scrollbar: rgba(186, 230, 253, 0.26);
   --scrollbar-hover: rgba(186, 230, 253, 0.48);
-  --font-prose: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-  --prose-size: 17px;
-  --prose-lh: 1.74;
-  --prose-tracking: 0.004em;
+  --font-ui: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --font-prose: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
+  --prose-size: 16.5px;
+  --prose-lh: 1.72;
+  --prose-tracking: -0.005em;
 }
 
 [data-theme="phosphor"] {
@@ -372,8 +379,10 @@
   --shadow-pop: 0 18px 48px rgba(0, 0, 0, 0.9);
   --scrollbar: rgba(77, 255, 148, 0.26);
   --scrollbar-hover: rgba(77, 255, 148, 0.48);
+  --font-ui: "JetBrains Mono", "SF Mono", ui-monospace, monospace;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, monospace;
   --font-prose: "JetBrains Mono", "SF Mono", ui-monospace, monospace;
-  --prose-size: 14.5px;
+  --prose-size: 14px;
   --prose-lh: 1.76;
   --prose-tracking: 0em;
 }
@@ -3066,8 +3075,9 @@ button {
 }
 
 [data-theme="nerv"] .brand-name {
-  font-family: var(--font-mono);
-  font-size: 12px;
+  font-family: var(--font-hud);
+  font-size: 15px;
+  font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--accent);
@@ -3108,9 +3118,10 @@ button {
 [data-theme="nerv"] .btn-primary,
 [data-theme="nerv"] .btn-secondary,
 [data-theme="nerv"] .takes-header {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
+  font-family: var(--font-hud);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
@@ -4342,9 +4353,10 @@ button {
   }
   [data-theme="nerv"] .mobile-nav-btn {
     border-radius: 2px;
-    font-family: var(--font-mono);
-    font-size: 9.5px;
-    letter-spacing: 0.06em;
+    font-family: var(--font-hud);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
   }
   [data-theme="nerv"] .mobile-nav-btn.active {
