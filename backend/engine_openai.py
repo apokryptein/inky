@@ -463,6 +463,7 @@ class OpenAICompletionsEngine:
             try:
                 branch_text = ""
                 branch_tok_count = 0
+                branch_entropies: list[float] = []
                 branch_cancel = threading.Event()
                 for chunk in self._stream_completion_sse(payload, cancel_event):
                     if branch_cancel.is_set():
@@ -479,6 +480,7 @@ class OpenAICompletionsEngine:
                                 effective_max,
                                 entropy_bits=tok_item.get("entropy"),
                                 top_candidates=tok_item.get("topK"),
+                                entropy_history=branch_entropies,
                             )
                             if pre_fork is not None:
                                 ev_queue.put(
@@ -502,6 +504,8 @@ class OpenAICompletionsEngine:
                                 break
                         branch_text += tok_item.get("text") or ""
                         branch_tok_count += 1
+                        if tok_item.get("entropy") is not None:
+                            branch_entropies.append(float(tok_item["entropy"]))
                         if not tok_item.get("finished") and params.stop_mode != "fork":
                             pacing_reason = should_stop_pacing(
                                 branch_text,
@@ -510,6 +514,7 @@ class OpenAICompletionsEngine:
                                 params.stop_mode,
                                 entropy_bits=tok_item.get("entropy"),
                                 top_probs=[o["prob"] for o in (tok_item.get("topK") or [])],
+                                prompt_text=effective_prompt,
                             )
                             if pacing_reason is not None:
                                 tok_item["finished"] = True

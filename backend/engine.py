@@ -481,28 +481,23 @@ class InklingLoomEngine:
                         "topK": stats["top_k"],
                     }
 
-                # Loop-Lens: inspect Pass 1, Pass 2, Pass 3 and attach exact full-vocab p1Logprob
+                # Loop-Lens: inspect Pass 1, Pass 2, Pass 3 and attach exact full-vocab
+                # p1Logprob, p2Logprob, p3Logprob to every candidate across all 3 passes
+                # so BOTH positive and negative Loop Strength EQ are exact with zero synthetic floors!
                 passes_out = []
-                p1_logprobs = None
+                lps_by_pass: dict[int, mx.array] = {}
                 t_all = time.perf_counter()
                 for p in (1, 2, 3):
                     self._set_num_passes(p)
                     logprobs, _, cached_len, prefill_ms = self._eval_last_token_logits(
                         prompt_ids, p
                     )
-                    if p == 1:
-                        p1_logprobs = logprobs
+                    lps_by_pass[p] = logprobs
                     top_id = int(mx.argmax(logprobs).item())
                     stats = _extract_token_stats(
                         logprobs, top_id, top_k, self.decode_single_token
                     )
                     top_list = stats["top_k"]
-                    if p1_logprobs is not None:
-                        p1_vals = p1_logprobs[
-                            mx.array([o["id"] for o in top_list], dtype=mx.int32)
-                        ].tolist()
-                        for o, p1_lp in zip(top_list, p1_vals):
-                            o["p1Logprob"] = round(float(p1_lp), 5)
                     tail_mass = round(
                         max(0.0, 1.0 - sum(float(o["prob"]) for o in top_list)), 5
                     )
@@ -515,6 +510,20 @@ class InklingLoomEngine:
                             "topK": top_list,
                         }
                     )
+
+                for pass_entry in passes_out:
+                    top_list = pass_entry["topK"]
+                    if not top_list:
+                        continue
+                    id_arr = mx.array([o["id"] for o in top_list], dtype=mx.int32)
+                    p1_vals = lps_by_pass[1][id_arr].tolist()
+                    p2_vals = lps_by_pass[2][id_arr].tolist()
+                    p3_vals = lps_by_pass[3][id_arr].tolist()
+                    for o, v1, v2, v3 in zip(top_list, p1_vals, p2_vals, p3_vals):
+                        o["p1Logprob"] = round(float(v1), 5)
+                        o["p2Logprob"] = round(float(v2), 5)
+                        o["p3Logprob"] = round(float(v3), 5)
+
                 return {
                     "promptTokens": len(prompt_ids),
                     "totalMs": round((time.perf_counter() - t_all) * 1000.0, 1),
@@ -593,6 +602,7 @@ class InklingLoomEngine:
                 # Per-branch tracking
                 branch_tokens: list[list[int]] = [[] for _ in range(n)]
                 branch_texts: list[str] = ["" for _ in range(n)]
+                branch_entropies: list[list[float]] = [[] for _ in range(n)]
                 branch_detoks = [self._new_stream_detokenizer() for _ in range(n)]
                 branch_done: list[bool] = [False] * n
                 branch_finish_reason: list[str | None] = [None] * n
@@ -630,6 +640,7 @@ class InklingLoomEngine:
                     seg = branch_detoks[b].last_segment
                     branch_tokens[b].append(tok_id)
                     branch_texts[b] += seg
+                    branch_entropies[b].append(float(stats["entropy"]))
                     current_ids.append(tok_id)
                     total_generated_tokens += 1
 
@@ -793,6 +804,7 @@ class InklingLoomEngine:
                                 max_tokens,
                                 entropy_bits=stats["entropy"],
                                 top_candidates=stats["top_k"],
+                                entropy_history=branch_entropies[b],
                             )
                             if pre_fork is not None:
                                 branch_done[b] = True
@@ -826,6 +838,7 @@ class InklingLoomEngine:
                         seg = branch_detoks[b].last_segment
                         branch_tokens[b].append(tok_id)
                         branch_texts[b] += seg
+                        branch_entropies[b].append(float(stats["entropy"]))
                         next_ids[b] = tok_id
                         total_generated_tokens += 1
 
@@ -846,6 +859,7 @@ class InklingLoomEngine:
                                     params.stop_mode,
                                     entropy_bits=stats["entropy"],
                                     top_probs=[o["prob"] for o in stats["top_k"]],
+                                    prompt_text=prompt_text,
                                 )
                             )
                             if pacing_reason is not None:

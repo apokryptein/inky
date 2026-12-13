@@ -4,6 +4,8 @@ export interface TopKOption {
   logprob: number;
   prob: number;
   p1Logprob?: number;
+  p2Logprob?: number;
+  p3Logprob?: number;
 }
 
 export interface TokenSpan {

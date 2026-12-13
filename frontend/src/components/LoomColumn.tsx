@@ -458,9 +458,9 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                   : rawVal > 0.16
                     ? "color-mix(in srgb, var(--sig-loop) 70%, transparent)"
                     : "var(--spark-muted)"
-                : tok.prob < 0.22
+                : tok.prob < 0.06
                   ? "var(--sig-low)"
-                  : tok.prob < 0.65
+                  : tok.prob < 0.25
                     ? "var(--sig-mid)"
                     : "var(--spark-muted)";
               const isHov = sparkHoverIdx === i;

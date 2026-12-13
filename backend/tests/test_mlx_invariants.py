@@ -152,6 +152,51 @@ class TestMlxInvariants(unittest.TestCase):
         detok.add_token(4)
         self.assertEqual(detok.last_segment, "é")
 
+    def test_probe_loop_lens_attaches_exact_p1_p2_p3_logprobs(self):
+        class FakeTokenizer:
+            def encode(self, text: str, add_special_tokens: bool = False):
+                return [10, 11]
+
+            def decode(self, ids: list[int]):
+                return f"tok{ids[0]}"
+
+        class FakeModel:
+            class args:
+                class text:
+                    loop_config = {"num_passes": 3}
+
+        e = eng_mod.InklingLoomEngine()
+        e.status = "ready"
+        e.model = FakeModel()
+        e.tokenizer = FakeTokenizer()
+        e.bos_token_id = 1
+        e.has_loop_control = True
+
+        # Pass 1 prefers token 0, Pass 2 prefers token 1, Pass 3 prefers token 2
+        raw = {
+            1: mx.array([4.0, 1.0, -2.0, -3.0, -4.0, -5.0], dtype=mx.float32),
+            2: mx.array([1.0, 4.0, 0.5, -3.0, -4.0, -5.0], dtype=mx.float32),
+            3: mx.array([-2.0, 0.5, 4.0, -3.0, -4.0, -5.0], dtype=mx.float32),
+        }
+        lps = {p: v - mx.logsumexp(v) for p, v in raw.items()}
+
+        def fake_eval(_ids, num_passes):
+            return (lps[num_passes], [], 0, 1.0)
+
+        with mock.patch.object(e, "_eval_last_token_logits", side_effect=fake_eval):
+            res = e.probe_next_tokens("hi", top_k=2, loop_lens=True)
+
+        self.assertEqual(len(res["passes"]), 3)
+        # Pass 1's top token (id=0) is absent from Pass 3's top-2, yet MUST carry exact p3Logprob!
+        p1_top0 = res["passes"][0]["topK"][0]
+        self.assertEqual(p1_top0["id"], 0)
+        self.assertAlmostEqual(p1_top0["p3Logprob"], float(lps[3][0].item()), places=4)
+        # Pass 3's top token (id=2) is absent from Pass 1's top-2, yet MUST carry exact p1Logprob!
+        p3_top0 = res["passes"][2]["topK"][0]
+        self.assertEqual(p3_top0["id"], 2)
+        self.assertAlmostEqual(p3_top0["p1Logprob"], float(lps[1][2].item()), places=4)
+        self.assertGreaterEqual(res["passes"][2]["tailMass"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

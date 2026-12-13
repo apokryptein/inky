@@ -121,9 +121,12 @@ export function tokenLensColors(
     };
   }
 
-  // Tufte "Odds" lens: predictable tokens (>= 65%) stay pure unboxed ink!
+  // Tufte "Odds" lens: reserve visual ink for genuinely surprising choices so ~15-25% of
+  // prose pops instead of underlining two-thirds of the page.
+  // >= 25% odds (< 2 bits surprise) stays pure unboxed ink; 6-25% (2-4 bits) soft amber;
+  // < 6% (>= 4 bits) crisp red.
   const p = Math.max(1e-6, Math.min(1, prob));
-  if (p >= 0.65) {
+  if (p >= 0.25) {
     return {
       bg: "transparent",
       border: "transparent",
@@ -132,10 +135,10 @@ export function tokenLensColors(
     };
   }
   const surpriseBits = -Math.log2(p);
-  if (p >= 0.22) {
-    const t = Math.min(1, (surpriseBits - 0.62) / 1.6);
-    const bgPct = Math.round(8 + t * 14);
-    const bdPct = Math.round(34 + t * 44);
+  if (p >= 0.06) {
+    const t = Math.min(1, (surpriseBits - 2.0) / 2.06);
+    const bgPct = Math.round(7 + t * 13);
+    const bdPct = Math.round(32 + t * 40);
     return {
       bg: `color-mix(in srgb, var(--sig-mid) ${bgPct}%, transparent)`,
       border: `color-mix(in srgb, var(--sig-mid) ${bdPct}%, transparent)`,
@@ -143,14 +146,14 @@ export function tokenLensColors(
       strong: false,
     };
   }
-  const t = Math.min(1, (surpriseBits - 2.18) / 3.8);
-  const bgPct = Math.round(14 + t * 20);
-  const bdPct = Math.round(48 + t * 46);
+  const t = Math.min(1, (surpriseBits - 4.06) / 3.5);
+  const bgPct = Math.round(13 + t * 19);
+  const bdPct = Math.round(48 + t * 44);
   return {
     bg: `color-mix(in srgb, var(--sig-low) ${bgPct}%, transparent)`,
     border: `color-mix(in srgb, var(--sig-low) ${bdPct}%, transparent)`,
     accent: "var(--sig-low)",
-    strong: t > 0.45,
+    strong: t > 0.4,
   };
 }
 
@@ -177,6 +180,8 @@ export interface VerticalBarNode {
   depth: number;
   node: LoomNode;
   hiddenChildrenCount: number;
+  tokenCount: number;
+  folded: boolean;
   ticks: { relY: number; color: string; strength: number }[];
 }
 
@@ -215,18 +220,48 @@ export function computeVerticalMapLayout(
   const BAR_W = compact ? 15 : 32;
   const COL_GAP = compact ? 9 : 26;
   const ROW_GAP = compact ? 14 : 26;
-  const MIN_H = compact ? 10 : 16;
-  const MAX_H = compact ? 280 : 560;
-  const PX_PER_TOKEN = compact ? 0.65 : 1.55;
+  const MIN_H = compact ? 11 : 20;
 
-  function barHeightFor(node: LoomNode): number {
-    const count =
-      node.tokens && node.tokens.length > 0
-        ? node.tokens.length
-        : Math.max(2, Math.round((node.text || "").length / 4.2));
-    // Direct linear encoding: a 3x longer branch renders 3x taller (no sqrt/low-cap distortion)
-    const scaled = count * PX_PER_TOKEN;
-    return Math.round(Math.max(MIN_H, Math.min(MAX_H, scaled)));
+  function tokenCountOf(node: LoomNode): number {
+    return node.tokens && node.tokens.length > 0
+      ? node.tokens.length
+      : Math.max(2, Math.round((node.text || "").length / 4.2));
+  }
+
+  // Adaptive linear scale: calibrate px/tok to the tree's own non-root 75th-percentile
+  // branch length so normal trees [20..210t] and long-form trees [100..600t] BOTH stay
+  // strictly linear (Lie Factor = 1.00), while extreme outliers (e.g. a 1,200-token pasted
+  // chapter root above 25-token branches) fold cleanly with an explicit visual break!
+  const visibleIds = collectSubtreeIds(tree, rootId);
+  const branchCounts = visibleIds
+    .filter((id) => id !== rootId && Boolean(tree.nodes[id]))
+    .map((id) => tokenCountOf(tree.nodes[id]))
+    .sort((a, b) => a - b);
+  const p75Count =
+    branchCounts.length > 0
+      ? branchCounts[Math.floor((branchCounts.length - 1) * 0.75)]
+      : 60;
+  const medCount =
+    branchCounts.length > 0
+      ? branchCounts[Math.floor(branchCounts.length / 2)]
+      : 60;
+
+  const PX_PER_TOKEN = compact
+    ? Math.max(0.3, Math.min(0.75, 72 / Math.max(40, p75Count)))
+    : Math.max(0.65, Math.min(1.55, 195 / Math.max(40, p75Count)));
+
+  // Fold threshold: only fold genuine extreme outliers (> 8x median branch or > 480px)
+  const FOLD_MAX_H = compact
+    ? Math.max(120, Math.min(240, Math.round(medCount * 5.5 * PX_PER_TOKEN)))
+    : Math.max(220, Math.min(480, Math.round(medCount * 6.0 * PX_PER_TOKEN)));
+
+  function barGeometryFor(node: LoomNode): { h: number; tokenCount: number; folded: boolean } {
+    const tokenCount = tokenCountOf(node);
+    const raw = tokenCount * PX_PER_TOKEN;
+    if (raw > FOLD_MAX_H && tokenCount > medCount * 4) {
+      return { h: Math.round(FOLD_MAX_H), tokenCount, folded: true };
+    }
+    return { h: Math.round(Math.max(MIN_H, raw)), tokenCount, folded: false };
   }
 
   function computeTicks(node: LoomNode, barH: number) {
@@ -284,7 +319,7 @@ export function computeVerticalMapLayout(
     const node = tree.nodes[nodeId];
     if (!node) return nextLeafCol;
 
-    const h = barHeightFor(node);
+    const { h, tokenCount, folded } = barGeometryFor(node);
     const visibleChildren = node.collapsed
       ? []
       : node.children.filter((cid) => Boolean(tree.nodes[cid]));
@@ -313,6 +348,8 @@ export function computeVerticalMapLayout(
       depth,
       node,
       hiddenChildrenCount,
+      tokenCount,
+      folded,
       ticks: computeTicks(node, h),
     };
     layoutNodes.push(vnode);

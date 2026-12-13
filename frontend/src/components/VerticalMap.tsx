@@ -646,6 +646,39 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
                     strokeDasharray={dashArray}
                   />
 
+                  {/* Explicit zigzag fold break whenever an extreme outlier bar is folded */}
+                  {vn.folded && (
+                    <g className="vmap-fold-break" pointerEvents="none">
+                      <path
+                        d={`M ${vn.x - 1} ${vn.y + vn.h * 0.62} L ${vn.x + vn.w * 0.28} ${vn.y + vn.h * 0.62 - 3.5} L ${vn.x + vn.w * 0.56} ${vn.y + vn.h * 0.62 + 3.5} L ${vn.x + vn.w + 1} ${vn.y + vn.h * 0.62}`}
+                        fill="none"
+                        stroke="var(--bg-map)"
+                        strokeWidth={3.2}
+                      />
+                      <path
+                        d={`M ${vn.x - 1} ${vn.y + vn.h * 0.62} L ${vn.x + vn.w * 0.28} ${vn.y + vn.h * 0.62 - 3.5} L ${vn.x + vn.w * 0.56} ${vn.y + vn.h * 0.62 + 3.5} L ${vn.x + vn.w + 1} ${vn.y + vn.h * 0.62}`}
+                        fill="none"
+                        stroke={stroke}
+                        strokeWidth={1.15}
+                      />
+                      {!compact && (
+                        <text
+                          x={vn.x + vn.w / 2}
+                          y={vn.y + vn.h * 0.62 + 12}
+                          textAnchor="middle"
+                          fill="var(--text-muted)"
+                          fontSize="6"
+                          fontFamily="JetBrains Mono, monospace"
+                          fontWeight="600"
+                        >
+                          {vn.tokenCount >= 1000
+                            ? `${(vn.tokenCount / 1000).toFixed(1)}k tok`
+                            : `${vn.tokenCount} tok`}
+                        </text>
+                      )}
+                    </g>
+                  )}
+
                   {childNum !== undefined && (
                     <text
                       x={vn.x + vn.w / 2}

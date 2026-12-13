@@ -67,10 +67,22 @@ const INITIAL_LANES: RaceLane[] = [
   { passes: 4, label: "4 Passes", text: "", tokens: [], done: false },
 ];
 
-function confidenceCue(entropy: number): { label: string; tone: "high" | "mid" | "low" } {
-  if (entropy < 1.1) return { label: "Locked in", tone: "high" };
-  if (entropy < 2.7) return { label: "Clear fork", tone: "mid" };
-  return { label: "Wide open", tone: "low" };
+/**
+ * Direct dimensionless information readout: effective branching factor 2^H
+ * (the equivalent number of equally-likely next words competing at the cursor).
+ * No arbitrary opaque labels — works identically across code, prose, and models.
+ */
+function effectiveChoicesCue(entropy: number): { label: string; tone: "high" | "mid" | "low" } {
+  const eff = Math.pow(2, Math.max(0, Math.min(12, entropy)));
+  const formatted =
+    eff < 1.05
+      ? "1 choice"
+      : eff < 10
+        ? `~${eff.toFixed(1)} choices`
+        : `~${Math.round(eff)} choices`;
+  if (eff < 2.2) return { label: formatted, tone: "high" };
+  if (eff < 10) return { label: formatted, tone: "mid" };
+  return { label: formatted, tone: "low" };
 }
 
 /**
@@ -186,13 +198,25 @@ function computeLiveSpectrum(
   if (useLoopSteer) {
     for (const p1 of p1TopK) {
       if (!byId.has(p1.id)) {
+        // Use exact full-vocab Pass-2 / Pass-3 logprob attached by backend when present
+        // so negative Loop Strength has ZERO synthetic floor cliff!
+        const exactBaseLp =
+          activePass === 2
+            ? p1.p2Logprob
+            : activePass === 3
+              ? p1.p3Logprob
+              : undefined;
+        const resolvedBaseLp =
+          typeof exactBaseLp === "number"
+            ? exactBaseLp
+            : Math.min(baseFloorLp, p1.logprob);
         byId.set(p1.id, {
           id: p1.id,
           text: p1.text,
-          baseLp: Math.min(baseFloorLp, p1.logprob),
+          baseLp: resolvedBaseLp,
           p1Lp: p1.logprob,
           p1Prob: p1.prob,
-          rawProb: Math.exp(Math.min(baseFloorLp, p1.logprob)),
+          rawProb: Math.exp(resolvedBaseLp),
         });
       }
     }
@@ -436,7 +460,7 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
     );
   };
 
-  const cue = confidenceCue(liveSpectrum.entropy);
+  const cue = effectiveChoicesCue(liveSpectrum.entropy);
 
   return (
     <div className="scope-shell">

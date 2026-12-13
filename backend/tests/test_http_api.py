@@ -400,18 +400,20 @@ class TestSemanticAndEntropixPacing(unittest.TestCase):
         )
 
     def test_pre_commit_fork_stops_before_content_crossroads_only(self):
-        # Ordinary moderate-entropy prose (H=4.5) must NOT trigger early pile-ups
+        base_hist = [1.8, 2.2, 2.0, 2.4, 1.9, 2.1, 2.3, 1.7, 2.5, 2.0, 2.2, 1.8, 2.1, 2.0]
+        # Ordinary moderate-entropy prose near running mean must NOT trigger early pile-ups
         self.assertIsNone(
             should_pause_before_fork(
                 "He leaned back, arms folded, the",
                 24,
                 280,
-                entropy_bits=4.5,
+                entropy_bits=2.4,
                 top_candidates=[
                     {"text": " lantern", "prob": 0.24},
                     {"text": " brass", "prob": 0.16},
                     {"text": " candle", "prob": 0.11},
                 ],
+                entropy_history=base_hist,
             )
         )
         # Syntactic glue (" the" / " a" / " his") must NOT trigger a fork stop
@@ -420,12 +422,13 @@ class TestSemanticAndEntropixPacing(unittest.TestCase):
                 "He leaned back and watched",
                 24,
                 280,
-                entropy_bits=6.9,
+                entropy_bits=5.5,
                 top_candidates=[
                     {"text": " the", "prob": 0.22},
                     {"text": " his", "prob": 0.15},
                     {"text": " a", "prob": 0.11},
                 ],
+                entropy_history=base_hist,
             )
         )
         # Mid-word split must NOT stop
@@ -434,28 +437,65 @@ class TestSemanticAndEntropixPacing(unittest.TestCase):
                 "The cellar door groaned like a creat",
                 24,
                 280,
-                entropy_bits=6.9,
+                entropy_bits=5.5,
                 top_candidates=[
                     {"text": "ure", "prob": 0.22},
                     {"text": "ion", "prob": 0.16},
                     {"text": "or", "prob": 0.12},
                 ],
+                entropy_history=base_hist,
             )
         )
-        # High max_tokens (280) must NOT suppress a genuine crossroads at token 24!
+        # Scale-invariance check: 0.5x and 1.5x scaled entropies MUST fire identically!
+        for scale in (0.5, 1.0, 1.5):
+            self.assertEqual(
+                should_pause_before_fork(
+                    "Everyone's eyes were on ",
+                    24,
+                    280,
+                    entropy_bits=3.6 * scale,
+                    top_candidates=[
+                        {"text": "Captain", "prob": 0.28},
+                        {"text": "Voss", "prob": 0.14},
+                        {"text": "Elena", "prob": 0.09},
+                    ],
+                    entropy_history=[h * scale for h in base_hist],
+                ),
+                "fork",
+            )
+
+    def test_natural_mode_handles_code_and_quote_balance(self):
+        # Unclosed quote waits for closing quote before stopping
+        self.assertIsNone(
+            should_stop_pacing(
+                'He whispered, "They brought in a woman with a cough.',
+                46,
+                72,
+                "natural",
+                prompt_text="At dusk. ",
+            )
+        )
+        # Closing quote resolves balance and stops cleanly
         self.assertEqual(
-            should_pause_before_fork(
-                "Everyone's eyes were on ",
-                24,
-                280,
-                entropy_bits=7.1,
-                top_candidates=[
-                    {"text": "Captain", "prob": 0.14},
-                    {"text": "Voss", "prob": 0.09},
-                    {"text": "Elena", "prob": 0.06},
-                ],
+            should_stop_pacing(
+                'He whispered, "They brought in a woman with a cough."',
+                47,
+                72,
+                "natural",
+                prompt_text="At dusk. ",
             ),
-            "fork",
+            "natural",
+        )
+        # Indented Python code stops cleanly after a completed return line
+        self.assertEqual(
+            should_stop_pacing(
+                "    merged = []\n    for lo, hi in sorted(intervals):\n        merged.append((lo, hi))\n    return merged\n",
+                28,
+                72,
+                "natural",
+                prompt_text="def merge_intervals(intervals):\n",
+            ),
+            "natural",
         )
 
 
