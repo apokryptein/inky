@@ -23,6 +23,8 @@ interface ScopeViewProps {
   sampler: SamplerConfig;
   modelReady: boolean;
   loopControl?: boolean;
+  fixtureCone?: ConeResponse;
+  fixtureWaterfall?: ProbeResponse;
   onSamplerChange: (next: SamplerConfig) => void;
   onAdoptTextBranch: (
     text: string,
@@ -52,15 +54,17 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
   sampler,
   modelReady,
   loopControl = true,
+  fixtureCone,
+  fixtureWaterfall,
   onSamplerChange,
   onAdoptTextBranch,
   onForkFromTokenId,
 }) => {
-  const [cone, setCone] = useState<ConeResponse | null>(null);
+  const [cone, setCone] = useState<ConeResponse | null>(fixtureCone ?? null);
   const [coneLoading, setConeLoading] = useState(false);
   const [coneDepth, setConeDepth] = useState(2);
 
-  const [waterfall, setWaterfall] = useState<ProbeResponse | null>(null);
+  const [waterfall, setWaterfall] = useState<ProbeResponse | null>(fixtureWaterfall ?? null);
   const [wfLoading, setWfLoading] = useState(false);
 
   const [raceLanes, setRaceLanes] = useState<RaceLane[]>(INITIAL_LANES);
@@ -68,6 +72,11 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
   const [raceAbort, setRaceAbort] = useState<AbortController | null>(null);
 
   const loadDiagnostics = async () => {
+    if (fixtureCone || fixtureWaterfall) {
+      if (fixtureCone) setCone(fixtureCone);
+      if (fixtureWaterfall) setWaterfall(fixtureWaterfall);
+      return;
+    }
     if (!modelReady) return;
     setConeLoading(true);
     setWfLoading(true);
@@ -101,7 +110,7 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
   useEffect(() => {
     loadDiagnostics();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [promptText, coneDepth, sampler.numPasses, modelReady, loopControl]);
+  }, [promptText, coneDepth, sampler.numPasses, modelReady, loopControl, fixtureCone, fixtureWaterfall]);
 
   const runLoopRace = async () => {
     if (!modelReady || racing) return;

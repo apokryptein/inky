@@ -85,6 +85,26 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
         const isSelected = selectedIdx === idx;
         const isExtHit = externalHighlightIdx === idx;
         const isFresh = Boolean(node.meta?.streaming && idx >= node.tokens.length - 3);
+        const isSpecial = SPECIAL_TOKEN_RE.test(tok.text.trim());
+        const displayText =
+          !isSpecial && idx === 0 && trimLeadingSpace
+            ? tok.text.replace(/^ /, "")
+            : tok.text;
+        const leadMatch = !isSpecial ? displayText.match(/^([ \t]+)(.+)$/s) : null;
+        const leadingWs = leadMatch ? leadMatch[1] : "";
+        const coreText = leadMatch ? leadMatch[2] : displayText;
+        const hasHighlight =
+          !isSpecial &&
+          coreText.trim().length > 0 &&
+          (isSelected || isExtHit || (lens !== "clean" && colors.border !== "transparent"));
+        const highlightStyle = hasHighlight
+          ? {
+              backgroundColor:
+                isSelected || isExtHit ? "var(--accent-soft)" : colors.bg,
+              borderBottomColor:
+                isSelected || isExtHit ? "var(--accent)" : colors.border,
+            }
+          : undefined;
         return (
           <span
             key={`${node.id}-t-${idx}`}
@@ -93,7 +113,12 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
             }}
             className={[
               "tok-span",
-              lens !== "clean" && colors.border !== "transparent" ? "heatmap-on" : "",
+              !leadingWs && hasHighlight ? "heatmap-on" : "",
+              !leadingWs && lens === "surprise"
+                ? "lens-surprise"
+                : !leadingWs && lens === "loop"
+                  ? "lens-loop"
+                  : "",
               colors.strong ? "tok-strong" : "",
               interactive ? "tok-interactive" : "",
               isSelected ? "tok-selected" : "",
@@ -102,12 +127,7 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
             ]
               .filter(Boolean)
               .join(" ")}
-            style={{
-              backgroundColor: isSelected || isExtHit
-                ? "var(--accent-soft)"
-                : colors.bg,
-              borderBottomColor: isSelected || isExtHit ? "var(--accent)" : colors.border,
-            }}
+            style={!leadingWs ? highlightStyle : undefined}
             onMouseEnter={(e) => {
               if (!interactive || lens === "clean") return;
               setHoveredIdx(idx);
@@ -128,14 +148,33 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
               }
             }}
           >
-            {SPECIAL_TOKEN_RE.test(tok.text.trim()) ? (
+            {isSpecial ? (
               <span className="eos-badge" title={tok.text}>
                 END
               </span>
-            ) : idx === 0 && trimLeadingSpace ? (
-              tok.text.replace(/^ /, "")
+            ) : leadingWs ? (
+              <>
+                {leadingWs}
+                <span
+                  className={[
+                    "tok-span",
+                    hasHighlight ? "heatmap-on" : "",
+                    lens === "surprise"
+                      ? "lens-surprise"
+                      : lens === "loop"
+                        ? "lens-loop"
+                        : "",
+                    colors.strong ? "tok-strong" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  style={highlightStyle}
+                >
+                  {coreText}
+                </span>
+              </>
             ) : (
-              tok.text
+              coreText
             )}
           </span>
         );
@@ -192,7 +231,7 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
               <span>Alternatives</span>
             </div>
             <div className="surgery-entropy">
-              Uncertainty {selectedToken.entropy.toFixed(1)}b
+              <span>Uncertainty {selectedToken.entropy.toFixed(1)}b</span>
               {selectedToken.klBits !== undefined && (
                 <span style={{ color: "var(--sig-loop)", marginLeft: 6 }}>
                   · Loop {selectedToken.klBits.toFixed(1)}b

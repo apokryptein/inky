@@ -337,8 +337,8 @@
   --sig-low: #ff6b6b;
   --sig-low-soft: rgba(255, 107, 107, 0.18);
   --sig-low-fg: #ffa6a6;
-  --sig-loop: #78e2ff;
-  --sig-loop-soft: rgba(120, 226, 255, 0.18);
+  --sig-loop: #ffe156;
+  --sig-loop-soft: rgba(255, 225, 86, 0.16);
 
   --map-bar-fill: #07140b;
   --map-bar-stroke: #1f5c35;
@@ -744,6 +744,8 @@ button {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -1436,6 +1438,12 @@ button {
 .seam-quick-btns {
   display: flex;
   gap: 4px;
+  flex-shrink: 0;
+}
+
+.seam-quick-btns button {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .inline-append-row {
@@ -1765,6 +1773,9 @@ button {
   font-family: var(--font-mono);
   font-size: 10.5px;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .horizon-ms {
@@ -1991,18 +2002,26 @@ button {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--accent);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .scope-card-controls {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+}
+
+.scope-card-controls .loop-pill {
+  white-space: nowrap;
 }
 
 .scope-meta {
   font-family: var(--font-mono);
   font-size: 10.5px;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .scope-placeholder {
@@ -3329,13 +3348,13 @@ button {
 [data-theme="braun"] .pulse-ribbon,
 [data-theme="braun"] .horizon-telemetry {
   background: #1f201d;
-  color: #d6d5ce;
+  color: #e4e3dc;
   border-bottom-color: #111210;
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
 }
 
 [data-theme="braun"] .pulse-label {
-  color: #9e9d95;
+  color: #c8c7bf;
 }
 
 [data-theme="braun"] .pulse-readout {
@@ -4162,15 +4181,54 @@ button {
   gap: 8px;
   padding: 6px 14px;
   font-size: 12px;
-  background: var(--accent-soft);
+  background: var(--bg-elev);
   color: var(--text);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-strong);
   z-index: 19;
+}
+
+.system-banner svg {
+  color: var(--accent);
+  flex-shrink: 0;
 }
 
 .system-banner.is-warn {
   background: var(--sig-low-soft);
   color: var(--sig-low-fg);
+  border-bottom-color: color-mix(in srgb, var(--sig-low) 42%, transparent);
+}
+
+.system-banner.is-warn svg {
+  color: var(--sig-low);
+}
+
+[data-theme="hypercard"] .system-banner.is-warn {
+  background: #000000;
+  color: #ffffff;
+  border-bottom: 2px solid #000000;
+}
+
+[data-theme="hypercard"] .system-banner.is-warn svg {
+  color: #ffffff;
+}
+
+[data-theme="hypercard"] .system-banner.is-warn .btn-secondary {
+  background: #ffffff;
+  color: #000000;
+  border-color: #ffffff;
+  box-shadow: none;
+}
+
+/* Authentic 1-bit HyperCard distinction between Odds (dotted) and Loops (double-rule) */
+[data-theme="hypercard"] .tok-span.heatmap-on.lens-surprise {
+  background: #ececec !important;
+  border-bottom: 1.5px dotted #000000 !important;
+}
+
+[data-theme="hypercard"] .tok-span.heatmap-on.lens-loop {
+  background: #d8d8d8 !important;
+  border-bottom: 3px double #000000 !important;
+  font-weight: 600;
 }
 
 /* Documents drawer inline rename & actions */
@@ -4235,7 +4293,8 @@ button {
 }
 
 .btn-primary:disabled {
-  opacity: 0.55;
+  opacity: 0.48;
+  filter: saturate(0.5);
   cursor: not-allowed;
 }
 
@@ -4250,11 +4309,12 @@ button {
   font-weight: 600;
   letter-spacing: 0.08em;
   vertical-align: middle;
-  color: var(--text-dim);
+  color: var(--text-muted);
   background: var(--surface-tint);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
 }
 
-[data-theme="braun"] .steer-box input[type="range"] {
+input[type="checkbox"],
+input[type="range"] {
   accent-color: var(--accent);
 }

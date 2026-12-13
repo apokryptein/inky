@@ -1,0 +1,410 @@
+import type {
+  ConeResponse,
+  HorizonResponse,
+  LoomTree,
+  ProbeResponse,
+  TokenSpan,
+} from "../types";
+
+function tok(
+  id: number,
+  text: string,
+  prob: number,
+  entropy: number,
+  extra?: Partial<TokenSpan>
+): TokenSpan {
+  const logprob = Math.log(Math.max(1e-5, prob));
+  return {
+    tokenId: id,
+    text,
+    tokenStr: text,
+    logprob,
+    prob,
+    entropy,
+    topK: [
+      { id, text, logprob, prob },
+      { id: id + 100, text: " lantern", logprob: Math.log(0.21), prob: 0.21 },
+      { id: id + 200, text: " compass", logprob: Math.log(0.14), prob: 0.14 },
+      { id: id + 300, text: " tide", logprob: Math.log(0.08), prob: 0.08 },
+      { id: id + 400, text: " glass", logprob: Math.log(0.05), prob: 0.05 },
+    ],
+    ...extra,
+  };
+}
+
+export const TURN1_TOKENS: TokenSpan[] = [
+  tok(10, " the", 0.78, 1.1, { klBits: 0.08, p1Prob: 0.74, probDelta: 0.04, top1Changed: false }),
+  tok(11, " harbor", 0.41, 2.8, { klBits: 0.42, p1Prob: 0.29, probDelta: 0.12, top1Changed: false }),
+  tok(12, " fog", 0.62, 1.9, { klBits: 0.15, p1Prob: 0.58, probDelta: 0.04, top1Changed: false }),
+  tok(13, " swallowed", 0.14, 4.9, {
+    klBits: 1.95,
+    p1Prob: 0.04,
+    probDelta: 0.1,
+    top1Changed: true,
+    p1Top1: " hid",
+    p3Top1: " swallowed",
+  }),
+  tok(14, " every", 0.52, 2.3, { klBits: 0.2, p1Prob: 0.49, probDelta: 0.03, top1Changed: false }),
+  tok(15, " bell", 0.19, 4.4, {
+    klBits: 1.45,
+    p1Prob: 0.07,
+    probDelta: 0.12,
+    top1Changed: true,
+    p1Top1: " sound",
+    p3Top1: " bell",
+  }),
+  tok(16, " along", 0.69, 1.5, { klBits: 0.12, p1Prob: 0.65, probDelta: 0.04, top1Changed: false }),
+  tok(17, " the", 0.91, 0.4, { klBits: 0.02, p1Prob: 0.9, probDelta: 0.01, top1Changed: false }),
+  tok(18, " breakwater,", 0.24, 3.9, { klBits: 0.85, p1Prob: 0.15, probDelta: 0.09, top1Changed: false }),
+  tok(19, " leaving", 0.48, 2.6, { klBits: 0.28, p1Prob: 0.42, probDelta: 0.06, top1Changed: false }),
+  tok(20, " only", 0.71, 1.4, { klBits: 0.1, p1Prob: 0.68, probDelta: 0.03, top1Changed: false }),
+  tok(21, " a", 0.84, 0.8, { klBits: 0.04, p1Prob: 0.83, probDelta: 0.01, top1Changed: false }),
+  tok(22, " thin", 0.16, 4.7, {
+    klBits: 1.72,
+    p1Prob: 0.06,
+    probDelta: 0.1,
+    top1Changed: true,
+    p1Top1: " faint",
+    p3Top1: " thin",
+  }),
+  tok(23, " brass", 0.31, 3.3, { klBits: 0.64, p1Prob: 0.21, probDelta: 0.1, top1Changed: false }),
+  tok(24, " hum", 0.56, 2.1, { klBits: 0.22, p1Prob: 0.5, probDelta: 0.06, top1Changed: false }),
+  tok(25, " beneath", 0.64, 1.7, { klBits: 0.18, p1Prob: 0.59, probDelta: 0.05, top1Changed: false }),
+  tok(26, " the", 0.92, 0.3, { klBits: 0.02, p1Prob: 0.91, probDelta: 0.01, top1Changed: false }),
+  tok(27, " floorboards.", 0.38, 3.1, { klBits: 0.52, p1Prob: 0.28, probDelta: 0.1, top1Changed: false }),
+];
+
+const CHILD_TOKENS_A: TokenSpan[] = [
+  tok(31, " She", 0.61, 1.8),
+  tok(32, " pressed", 0.34, 3.2),
+  tok(33, " her", 0.88, 0.5),
+  tok(34, " ear", 0.55, 2.2),
+  tok(35, " to", 0.93, 0.3),
+  tok(36, " the", 0.89, 0.4),
+  tok(37, " cedar", 0.12, 5.1),
+  tok(38, " planks", 0.72, 1.4),
+  tok(39, " and", 0.65, 1.6),
+  tok(40, " counted", 0.27, 3.6),
+  tok(41, " seven", 0.18, 4.4),
+  tok(42, " slow", 0.45, 2.7),
+  tok(43, " ticks.", 0.59, 2.0),
+];
+
+const CHILD_TOKENS_B: TokenSpan[] = [
+  tok(51, " Downstream,", 0.15, 4.8),
+  tok(52, " a", 0.82, 0.9),
+  tok(53, " ferry", 0.29, 3.5),
+  tok(54, " answered", 0.43, 2.9),
+  tok(55, " once", 0.51, 2.4),
+  tok(56, " and", 0.74, 1.3),
+  tok(57, " went", 0.62, 1.9),
+  tok(58, " dark.", 0.48, 2.5),
+  tok(59, "<|endoftext|>", 0.81, 0.8),
+];
+
+const CHILD_TOKENS_C: TokenSpan[] = [
+  tok(61, " Inside", 0.37, 3.0),
+  tok(62, " the", 0.91, 0.4),
+  tok(63, " ledger,", 0.22, 4.1),
+  tok(64, " yesterday's", 0.14, 4.9),
+  tok(65, " ink", 0.63, 1.8),
+  tok(66, " was", 0.77, 1.1),
+  tok(67, " still", 0.68, 1.5),
+  tok(68, " wet", 0.49, 2.4),
+];
+
+export const FIXTURE_TREE: LoomTree = {
+  id: "gallery_fixture",
+  title: "The Brass Meridian",
+  createdAt: 1700000000,
+  updatedAt: 1700000500,
+  rootId: "n_root",
+  activeNodeId: "n_t1_a",
+  nodes: {
+    n_root: {
+      id: "n_root",
+      parentId: null,
+      children: ["n_t1_a", "n_t1_b", "n_t1_c"],
+      text: "At half past four, before the first watch-bell could ring,",
+      tokens: [],
+      source: "human",
+      createdAt: 1700000000,
+      bookmarked: false,
+    },
+    n_t1_a: {
+      id: "n_t1_a",
+      parentId: "n_root",
+      children: ["n_t2_1", "n_t2_2", "n_t2_3", "n_t2_4"],
+      text: TURN1_TOKENS.map((t) => t.text).join(""),
+      tokens: TURN1_TOKENS,
+      source: "model",
+      createdAt: 1700000100,
+      bookmarked: true,
+      meta: {
+        modelId: "thinkingmachines/Inkling-2-Mini-Base",
+        numPasses: 3,
+        loopAlpha: 0,
+        loopDiffComputed: true,
+      },
+    },
+    n_t1_b: {
+      id: "n_t1_b",
+      parentId: "n_root",
+      children: [],
+      text: " the salt-glass window rattled twice against its iron latch.",
+      tokens: CHILD_TOKENS_A.slice(0, 6),
+      source: "model",
+      createdAt: 1700000101,
+      meta: { modelId: "thinkingmachines/Inkling-2-Mini-Base", numPasses: 1 },
+    },
+    n_t1_c: {
+      id: "n_t1_c",
+      parentId: "n_root",
+      children: [],
+      text: " someone slid a folded chart beneath the boathouse door.",
+      tokens: CHILD_TOKENS_C.slice(0, 6),
+      source: "fork",
+      createdAt: 1700000102,
+      meta: { forcedToken: " someone", numPasses: 3 },
+    },
+    n_t2_1: {
+      id: "n_t2_1",
+      parentId: "n_t1_a",
+      children: ["n_t3_1"],
+      text: CHILD_TOKENS_A.map((t) => t.text).join(""),
+      tokens: CHILD_TOKENS_A,
+      source: "model",
+      createdAt: 1700000200,
+      meta: { modelId: "thinkingmachines/Inkling-2-Mini-Base", numPasses: 3 },
+    },
+    n_t2_2: {
+      id: "n_t2_2",
+      parentId: "n_t1_a",
+      children: [],
+      text: CHILD_TOKENS_B.map((t) => t.text).join(""),
+      tokens: CHILD_TOKENS_B,
+      source: "model",
+      createdAt: 1700000201,
+      meta: { modelId: "thinkingmachines/Inkling-2-Mini-Base", numPasses: 2, finishReason: "eos" },
+    },
+    n_t2_3: {
+      id: "n_t2_3",
+      parentId: "n_t1_a",
+      children: [],
+      text: CHILD_TOKENS_C.map((t) => t.text).join(""),
+      tokens: CHILD_TOKENS_C,
+      source: "fork",
+      createdAt: 1700000202,
+      meta: { forcedToken: " Inside", numPasses: 3 },
+    },
+    n_t2_4: {
+      id: "n_t2_4",
+      parentId: "n_t1_a",
+      children: [],
+      text: " I reached for the brass key hanging above the barometer.",
+      tokens: [],
+      source: "human",
+      createdAt: 1700000203,
+    },
+    n_t3_1: {
+      id: "n_t3_1",
+      parentId: "n_t2_1",
+      children: [],
+      text: " Each tick sounded heavier than the last, as if the clockwork were submerged.",
+      tokens: CHILD_TOKENS_A.slice(0, 8),
+      source: "model",
+      createdAt: 1700000300,
+      meta: { numPasses: 4 },
+    },
+  },
+};
+
+export const FIXTURE_EMPTY_TREE: LoomTree = {
+  id: "gallery_empty",
+  title: "Blank Page",
+  createdAt: 1700000000,
+  updatedAt: 1700000000,
+  rootId: "n_empty_root",
+  activeNodeId: "n_empty_root",
+  nodes: {
+    n_empty_root: {
+      id: "n_empty_root",
+      parentId: null,
+      children: [],
+      text: "The observatory dome creaked open just before midnight.",
+      tokens: [],
+      source: "human",
+      createdAt: 1700000000,
+    },
+  },
+};
+
+export const FIXTURE_HORIZON_LOOPED: HorizonResponse = {
+  promptTokens: 34,
+  cachedTokens: 28,
+  elapsedMs: 142,
+  numPasses: 3,
+  entropy: 2.7,
+  klBits: 0.64,
+  items: [
+    {
+      tokenId: 101,
+      tokenStr: " She",
+      prob: 0.442,
+      logprob: Math.log(0.442),
+      p1Prob: 0.36,
+      loopDelta: 0.082,
+      preview: " She knelt beside the trapdoor and listened closely.",
+      continuation: " knelt beside the trapdoor and listened closely.",
+      tokenIds: [101, 102, 103],
+    },
+    {
+      tokenId: 102,
+      tokenStr: " Somewhere",
+      prob: 0.198,
+      logprob: Math.log(0.198),
+      p1Prob: 0.251,
+      loopDelta: -0.053,
+      preview: " Somewhere beneath the stone pier, an anchor chain shifted.",
+      continuation: " beneath the stone pier, an anchor chain shifted.",
+      tokenIds: [102, 104, 105],
+    },
+    {
+      tokenId: 103,
+      tokenStr: " Downstairs",
+      prob: 0.094,
+      logprob: Math.log(0.094),
+      p1Prob: 0.052,
+      loopDelta: 0.042,
+      preview: " Downstairs, the telegraph key clicked three short dashes.",
+      continuation: ", the telegraph key clicked three short dashes.",
+      tokenIds: [103, 106, 107],
+    },
+    {
+      tokenId: 104,
+      tokenStr: " \"Not",
+      prob: 0.041,
+      logprob: Math.log(0.041),
+      p1Prob: 0.041,
+      loopDelta: 0.0,
+      preview: " \"Not tonight,\" the harbor master muttered to the lamp.",
+      continuation: " tonight,\" the harbor master muttered to the lamp.",
+      tokenIds: [104, 108, 109],
+    },
+  ],
+};
+
+export const FIXTURE_HORIZON_STANDARD: HorizonResponse = {
+  ...FIXTURE_HORIZON_LOOPED,
+  numPasses: 1,
+  klBits: null,
+  items: FIXTURE_HORIZON_LOOPED.items.map((it) => ({
+    ...it,
+    p1Prob: null,
+    loopDelta: null,
+  })),
+};
+
+export const FIXTURE_CONE: ConeResponse = {
+  promptTokens: 34,
+  cachedTokens: 34,
+  elapsedMs: 95,
+  numPasses: 3,
+  entropy: 2.3,
+  expansions: 9,
+  children: [
+    {
+      tokenId: 201,
+      text: " She",
+      prob: 0.44,
+      logprob: Math.log(0.44),
+      cumProb: 0.44,
+      entropy: 2.1,
+      children: [
+        { tokenId: 211, text: " knelt", prob: 0.38, logprob: Math.log(0.38), cumProb: 0.167, entropy: 1.9, children: [] },
+        { tokenId: 212, text: " lifted", prob: 0.27, logprob: Math.log(0.27), cumProb: 0.119, entropy: 2.2, children: [] },
+      ],
+    },
+    {
+      tokenId: 202,
+      text: " Somewhere",
+      prob: 0.21,
+      logprob: Math.log(0.21),
+      cumProb: 0.21,
+      entropy: 2.6,
+      children: [
+        { tokenId: 221, text: " below", prob: 0.49, logprob: Math.log(0.49), cumProb: 0.103, entropy: 1.6, children: [] },
+        { tokenId: 222, text: " out", prob: 0.22, logprob: Math.log(0.22), cumProb: 0.046, entropy: 2.4, children: [] },
+      ],
+    },
+    {
+      tokenId: 203,
+      text: " A",
+      prob: 0.13,
+      logprob: Math.log(0.13),
+      cumProb: 0.13,
+      entropy: 3.1,
+      children: [
+        { tokenId: 231, text: " bell", prob: 0.31, logprob: Math.log(0.31), cumProb: 0.04, entropy: 2.8, children: [] },
+      ],
+    },
+  ],
+};
+
+export const FIXTURE_WATERFALL_LOOPED: ProbeResponse = {
+  promptTokens: 34,
+  totalMs: 110,
+  passes: [
+    {
+      numPasses: 1,
+      prefillMs: 32,
+      entropy: 3.2,
+      topK: [
+        { id: 201, text: " She", prob: 0.31, logprob: Math.log(0.31) },
+        { id: 202, text: " The", prob: 0.24, logprob: Math.log(0.24) },
+        { id: 203, text: " Somewhere", prob: 0.16, logprob: Math.log(0.16) },
+        { id: 204, text: " It", prob: 0.11, logprob: Math.log(0.11) },
+        { id: 205, text: " A", prob: 0.08, logprob: Math.log(0.08) },
+      ],
+    },
+    {
+      numPasses: 2,
+      prefillMs: 36,
+      entropy: 2.5,
+      topK: [
+        { id: 201, text: " She", prob: 0.39, logprob: Math.log(0.39) },
+        { id: 203, text: " Somewhere", prob: 0.21, logprob: Math.log(0.21) },
+        { id: 202, text: " The", prob: 0.15, logprob: Math.log(0.15) },
+        { id: 205, text: " A", prob: 0.11, logprob: Math.log(0.11) },
+        { id: 206, text: " Downstairs", prob: 0.07, logprob: Math.log(0.07) },
+      ],
+    },
+    {
+      numPasses: 3,
+      prefillMs: 42,
+      entropy: 1.8,
+      topK: [
+        { id: 201, text: " She", prob: 0.44, logprob: Math.log(0.44) },
+        { id: 203, text: " Somewhere", prob: 0.21, logprob: Math.log(0.21) },
+        { id: 205, text: " A", prob: 0.13, logprob: Math.log(0.13) },
+        { id: 206, text: " Downstairs", prob: 0.09, logprob: Math.log(0.09) },
+        { id: 202, text: " The", prob: 0.06, logprob: Math.log(0.06) },
+      ],
+    },
+  ],
+};
+
+export const FIXTURE_WATERFALL_STANDARD: ProbeResponse = {
+  promptTokens: 34,
+  prefillMs: 28,
+  numPasses: 1,
+  entropy: 2.4,
+  topK: [
+    { id: 201, text: " She", prob: 0.41, logprob: Math.log(0.41) },
+    { id: 203, text: " Somewhere", prob: 0.22, logprob: Math.log(0.22) },
+    { id: 205, text: " A", prob: 0.14, logprob: Math.log(0.14) },
+    { id: 206, text: " Downstairs", prob: 0.09, logprob: Math.log(0.09) },
+    { id: 202, text: " The", prob: 0.07, logprob: Math.log(0.07) },
+    { id: 207, text: " Outside", prob: 0.04, logprob: Math.log(0.04) },
+  ],
+};
