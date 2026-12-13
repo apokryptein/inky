@@ -119,9 +119,11 @@ export default function GalleryApp() {
       document.documentElement.dataset.theme = stageTheme;
       return;
     }
+    document.documentElement.classList.add("gallery-mode");
     document.body.classList.add("gallery-mode");
     document.title = "Inky — State & Theme Gallery";
     return () => {
+      document.documentElement.classList.remove("gallery-mode");
       document.body.classList.remove("gallery-mode");
     };
   }, [isStageOnly, stageTheme]);

@@ -247,8 +247,17 @@
   scroll-snap-align: start;
 }
 
-/* Ensure gallery root allows scrolling unlike full-viewport app body */
-body.gallery-mode {
-  overflow: auto !important;
+/* Ensure gallery root allows full page scrolling unlike full-viewport app shell */
+html.gallery-mode,
+body.gallery-mode,
+body.gallery-mode #root {
+  overflow: visible !important;
   height: auto !important;
+  min-height: 100%;
+}
+
+html.gallery-mode,
+body.gallery-mode {
+  overflow-y: auto !important;
+  background: #111318;
 }
