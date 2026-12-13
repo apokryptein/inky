@@ -140,6 +140,7 @@ class GenerateRequest(BaseModel):
     numPasses: int = Field(default=3, ge=1, le=6)
     loopAlpha: float = Field(default=0.0, ge=-1.5, le=2.0)
     mode: str = Field(default="normal")  # "normal" | "loop_race"
+    stopMode: str = Field(default="natural")  # "natural" | "fork" | "exact"
     stopStrings: list[str] = Field(default_factory=list)
     seed: int | None = None
     forcedFirstTokenId: int | None = None
@@ -321,6 +322,7 @@ async def api_generate(req: GenerateRequest, request: Request):
         num_passes=req.numPasses,
         loop_alpha=req.loopAlpha,
         stop_strings=req.stopStrings,
+        stop_mode=req.stopMode,
         seed=req.seed,
         forced_first_token_id=req.forcedFirstTokenId,
         forced_first_token_text=req.forcedFirstTokenText,

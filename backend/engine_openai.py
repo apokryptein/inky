@@ -24,7 +24,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Generator
 
-from params import BackendCapabilities, NullPrefixCache, SampleParams
+from params import BackendCapabilities, NullPrefixCache, SampleParams, should_stop_pacing
 
 
 def _stable_token_id(token_text: str) -> int:
@@ -452,13 +452,35 @@ class OpenAICompletionsEngine:
                 repetition_penalty=params.repetition_penalty,
             )
             try:
+                branch_text = ""
+                branch_tok_count = 0
+                branch_cancel = threading.Event()
                 for chunk in self._stream_completion_sse(payload, cancel_event):
+                    if branch_cancel.is_set():
+                        break
                     choices = chunk.get("choices") or []
                     if not choices:
                         continue
                     for tok_item in self._extract_choice_tokens(choices[0], params.top_logprobs):
                         tok_item["branchIndex"] = branch_idx
+                        branch_text += tok_item.get("text") or ""
+                        branch_tok_count += 1
+                        if not tok_item.get("finished"):
+                            pacing_reason = should_stop_pacing(
+                                branch_text,
+                                branch_tok_count,
+                                effective_max,
+                                params.stop_mode,
+                                entropy_bits=tok_item.get("entropy"),
+                                top_probs=[o["prob"] for o in (tok_item.get("topK") or [])],
+                            )
+                            if pacing_reason is not None:
+                                tok_item["finished"] = True
+                                tok_item["finishReason"] = pacing_reason
+                                branch_cancel.set()
                         ev_queue.put(("item", tok_item))
+                        if branch_cancel.is_set():
+                            break
             except Exception as exc:
                 ev_queue.put(("error", str(exc)))
             finally:

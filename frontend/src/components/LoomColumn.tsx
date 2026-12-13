@@ -100,7 +100,9 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
     return saved >= 145 && saved <= 480 ? saved : 252;
   });
   const [swipeDragX, setSwipeDragX] = useState(0);
+  const [swipeSettling, setSwipeSettling] = useState(false);
   const [swipeAnim, setSwipeAnim] = useState<"left" | "right" | null>(null);
+  const swipeCommitTimerRef = useRef<number | null>(null);
   const [mobileCardIdx, setMobileCardIdx] = useState(0);
   const [branchesCollapsed, setBranchesCollapsed] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -109,9 +111,16 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
   const takeCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const takesRowRef = useRef<HTMLDivElement>(null);
   const cardLongPressRef = useRef<number | null>(null);
-  const proseTouchRef = useRef<{ x: number; y: number; active: boolean; locked: "h" | "v" | null }>({
+  const proseTouchRef = useRef<{
+    x: number;
+    y: number;
+    t: number;
+    active: boolean;
+    locked: "h" | "v" | null;
+  }>({
     x: 0,
     y: 0,
+    t: 0,
     active: false,
     locked: null,
   });
@@ -140,8 +149,19 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
 
   const handleProseTouchStart = (e: React.TouchEvent) => {
     if (siblings.length <= 1 || e.touches.length !== 1 || editingNodeId) return;
+    if (swipeCommitTimerRef.current) {
+      window.clearTimeout(swipeCommitTimerRef.current);
+      swipeCommitTimerRef.current = null;
+    }
+    setSwipeSettling(false);
     const t = e.touches[0];
-    proseTouchRef.current = { x: t.clientX, y: t.clientY, active: true, locked: null };
+    proseTouchRef.current = {
+      x: t.clientX,
+      y: t.clientY,
+      t: performance.now(),
+      active: true,
+      locked: null,
+    };
   };
 
   const handleProseTouchMove = (e: React.TouchEvent) => {
@@ -151,14 +171,15 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
     const dx = t.clientX - st.x;
     const dy = t.clientY - st.y;
     if (!st.locked) {
-      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.4) {
         st.locked = "h";
-      } else if (Math.abs(dy) > 12) {
+      } else if (Math.abs(dy) > 10) {
         st.locked = "v";
       }
     }
     if (st.locked === "h") {
-      setSwipeDragX(Math.max(-48, Math.min(48, dx * 0.28)));
+      // True 1:1 finger tracking across the full viewport width!
+      setSwipeDragX(dx);
     }
   };
 
@@ -166,11 +187,35 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
     const st = proseTouchRef.current;
     if (!st.active) return;
     const dx = (e.changedTouches[0]?.clientX ?? st.x) - st.x;
+    const dt = Math.max(16, performance.now() - st.t);
+    const vx = dx / dt; // px/ms
     const wasH = st.locked === "h";
-    proseTouchRef.current = { x: 0, y: 0, active: false, locked: null };
-    setSwipeDragX(0);
-    if (wasH && Math.abs(dx) > 54) {
-      stepSibling(dx < 0 ? 1 : -1);
+    proseTouchRef.current = { x: 0, y: 0, t: 0, active: false, locked: null };
+
+    if (!wasH) {
+      setSwipeDragX(0);
+      return;
+    }
+
+    const stageW = proseScrollRef.current?.clientWidth || window.innerWidth || 360;
+    const commit = Math.abs(dx) > stageW * 0.24 || Math.abs(vx) > 0.45;
+
+    if (commit && siblings.length > 1 && sibIdx >= 0) {
+      const dir: -1 | 1 = dx < 0 ? 1 : -1;
+      const targetId = siblings[(sibIdx + dir + siblings.length) % siblings.length];
+      setSwipeSettling(true);
+      setSwipeDragX(dir > 0 ? -stageW : stageW);
+      swipeCommitTimerRef.current = window.setTimeout(() => {
+        setSwipeSettling(false);
+        setSwipeDragX(0);
+        onSelectNode(targetId);
+      }, 210);
+    } else {
+      setSwipeSettling(true);
+      setSwipeDragX(0);
+      swipeCommitTimerRef.current = window.setTimeout(() => {
+        setSwipeSettling(false);
+      }, 200);
     }
   };
 
@@ -256,6 +301,18 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
     ? parentNode.children.filter((id) => Boolean(tree.nodes[id]))
     : [];
   const sibIdx = activeNode ? siblings.indexOf(activeNode.id) : -1;
+  const peekNeighborDir: -1 | 1 | null =
+    siblings.length > 1 && sibIdx >= 0 && Math.abs(swipeDragX) > 2
+      ? swipeDragX < 0
+        ? 1
+        : -1
+      : null;
+  const peekNeighborIdx =
+    peekNeighborDir !== null
+      ? (sibIdx + peekNeighborDir + siblings.length) % siblings.length
+      : -1;
+  const peekNeighborNode =
+    peekNeighborIdx >= 0 ? tree.nodes[siblings[peekNeighborIdx]] : null;
 
   const childrenNodes = (activeNode?.children ?? [])
     .map((cid) => tree.nodes[cid])
@@ -436,7 +493,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
         </div>
       )}
 
-      {/* Seamless vertical reading & editing column (swipe ←/→ on touch to flip sibling takes) */}
+      {/* Seamless vertical reading & editing column (1:1 finger-tracked L/R sibling swipe) */}
       <div
         ref={proseScrollRef}
         className="loom-scroll"
@@ -445,22 +502,43 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
         onTouchEnd={handleProseTouchEnd}
         onTouchCancel={handleProseTouchEnd}
       >
-        <div
-          key={activeNode?.id}
-          className={[
-            "loom-spine",
-            serifFont ? "font-serif" : "font-mono",
-            swipeAnim === "left" ? "swipe-in-left" : "",
-            swipeAnim === "right" ? "swipe-in-right" : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-          style={
-            swipeDragX !== 0
-              ? { transform: `translateX(${swipeDragX}px)`, transition: "none" }
-              : undefined
-          }
-        >
+        <div className="loom-swipe-stage">
+          <div
+            className={`loom-swipe-track ${swipeSettling ? "is-settling" : ""}`}
+            style={
+              swipeDragX !== 0 || swipeSettling
+                ? { transform: `translateX(${swipeDragX}px)` }
+                : undefined
+            }
+          >
+            {peekNeighborNode && peekNeighborDir !== null && (
+              <div
+                className={`swipe-neighbor-peek ${
+                  peekNeighborDir > 0 ? "is-right" : "is-left"
+                } ${serifFont ? "font-serif" : "font-mono"}`}
+              >
+                <div className="swipe-peek-badge">
+                  Turn {lineage.length - 1} · {peekNeighborIdx + 1} of {siblings.length}
+                </div>
+                <div className="swipe-peek-body">
+                  {(peekNeighborNode.text || "(empty)")
+                    .replace(/<\|endoftext\|>/g, "")
+                    .trim()}
+                </div>
+              </div>
+            )}
+
+            <div
+              key={activeNode?.id}
+              className={[
+                "loom-spine",
+                serifFont ? "font-serif" : "font-mono",
+                swipeAnim === "left" ? "swipe-in-left" : "",
+                swipeAnim === "right" ? "swipe-in-right" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            >
           {lineage.map((node, idx) => {
             const isActive = node.id === tree.activeNodeId;
             const isEditing = editingNodeId === node.id;
@@ -667,6 +745,8 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
               )}
             </div>
           )}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -785,7 +865,9 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                           ? `from "${formatTokenVisible(child.meta?.forcedToken || "")}"`
                           : child.source === "human"
                             ? "edited"
-                            : `${child.tokens.length} tok`}
+                            : child.meta?.finishReason === "fork"
+                              ? `${child.tokens.length} tok · at fork`
+                              : `${child.tokens.length} tok`}
                       </span>
                       <div className="take-right">
                         {loopControl && child.meta?.numPasses && child.meta.numPasses !== defaultNumPasses && (

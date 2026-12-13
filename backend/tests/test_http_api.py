@@ -21,7 +21,7 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from params import BackendCapabilities, NullPrefixCache, SampleParams  # noqa: E402
+from params import BackendCapabilities, NullPrefixCache, SampleParams, should_stop_pacing  # noqa: E402
 import server  # noqa: E402
 import store  # noqa: E402
 
@@ -354,6 +354,44 @@ class TestTreeCrudAndCapabilities(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertEqual(len(json.loads(body)["tokens"]), 2)
+
+
+class TestSemanticAndEntropixPacing(unittest.TestCase):
+    def test_natural_mode_respects_abbreviations_and_stops_on_clean_sentence_or_paragraph(self):
+        # Abbreviations and ellipses must NOT trigger false early stops
+        self.assertIsNone(should_stop_pacing("The letter was handed to Dr.", 50, 72, "natural"))
+        self.assertIsNone(should_stop_pacing("He waited in the fog...", 50, 72, "natural"))
+        # Below minimum sentence floor: keep going
+        self.assertIsNone(should_stop_pacing("Short sentence.", 10, 72, "natural"))
+        # Clean sentence past floor (including closing quote!) triggers "natural"
+        self.assertEqual(
+            should_stop_pacing('The salt spelled out "1847–1895."', 46, 72, "natural"),
+            "natural",
+        )
+        # Clean paragraph break past paragraph floor triggers "natural"
+        self.assertEqual(
+            should_stop_pacing("The bell rang once across the harbor.\n\n", 24, 72, "natural"),
+            "natural",
+        )
+
+    def test_fork_mode_pauses_at_high_entropy_crossroads_only(self):
+        # Locked-in token (low entropy / high top-1) keeps cruising
+        self.assertIsNone(
+            should_stop_pacing("The brigantine was", 25, 72, "fork", entropy_bits=0.4, top_probs=[0.95, 0.03])
+        )
+        # Below minimum floor: does not stop prematurely
+        self.assertIsNone(
+            should_stop_pacing("At", 4, 72, "fork", entropy_bits=4.8, top_probs=[0.22, 0.20, 0.18])
+        )
+        # Genuine creative crossroads (high entropy + strong competition) pauses cleanly!
+        self.assertEqual(
+            should_stop_pacing("Beneath the floorboards lay a", 26, 72, "fork", entropy_bits=4.4, top_probs=[0.24, 0.21, 0.16]),
+            "fork",
+        )
+        # Exact mode never stops early
+        self.assertIsNone(
+            should_stop_pacing("Clean ending.\n\n", 50, 72, "exact", entropy_bits=5.0, top_probs=[0.2, 0.2])
+        )
 
 
 if __name__ == "__main__":

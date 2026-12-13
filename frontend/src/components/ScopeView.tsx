@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   GitBranch,
@@ -15,6 +15,7 @@ import type {
   ProbeResponse,
   SamplerConfig,
   TokenSpan,
+  TopKOption,
 } from "../types";
 import { formatTokenVisible, probAccentColor } from "../utils/tree";
 
@@ -42,12 +43,182 @@ interface RaceLane {
   done: boolean;
 }
 
+interface CollapsedForkNode {
+  tokenId: number;
+  text: string;
+  prob: number;
+  cumProb: number;
+  children: CollapsedForkNode[];
+}
+
+interface LiveSpectrumRow {
+  id: number;
+  text: string;
+  rawProb: number;
+  steeredProb: number;
+  p1Prob: number | null;
+  pruned: boolean;
+}
+
 const INITIAL_LANES: RaceLane[] = [
   { passes: 1, label: "1 Pass", text: "", tokens: [], done: false },
   { passes: 2, label: "2 Passes", text: "", tokens: [], done: false },
   { passes: 3, label: "3 Passes (Default)", text: "", tokens: [], done: false },
   { passes: 4, label: "4 Passes", text: "", tokens: [], done: false },
 ];
+
+function confidenceCue(entropy: number): { label: string; tone: "high" | "mid" | "low" } {
+  if (entropy < 1.1) return { label: "Locked in", tone: "high" };
+  if (entropy < 2.7) return { label: "Clear fork", tone: "mid" };
+  return { label: "Wide open", tone: "low" };
+}
+
+/**
+ * Collapse obvious single-child high-confidence chains (e.g. " " -> "captain" -> "'s")
+ * into readable phrases so every visible branch is an actual creative fork.
+ */
+function collapseForkNode(node: ConeNode): CollapsedForkNode {
+  let cur = node;
+  let text = cur.text;
+  let prob = cur.prob;
+  let cumProb = cur.cumProb;
+  const firstId = cur.tokenId;
+
+  while (cur.children.length === 1) {
+    const only = cur.children[0];
+    const trivialSelf = text.trim().length === 0;
+    if (only.prob >= 0.82 || (trivialSelf && only.prob >= 0.55)) {
+      text += only.text;
+      prob = prob * only.prob;
+      cumProb = only.cumProb;
+      cur = only;
+    } else {
+      break;
+    }
+  }
+
+  return {
+    tokenId: firstId,
+    text,
+    prob,
+    cumProb,
+    children: cur.children.map(collapseForkNode),
+  };
+}
+
+/**
+ * Exact 60fps client-side recomputation of contrastive loop steering, temperature,
+ * and min-P sampling cutoff from cached top-K logprobs. Zero network round-trips!
+ */
+function computeLiveSpectrum(
+  waterfall: ProbeResponse | null,
+  activePass: number,
+  loopControl: boolean,
+  temperature: number,
+  minP: number,
+  loopAlpha: number
+): { rows: LiveSpectrumRow[]; entropy: number; keptCount: number } {
+  if (!waterfall) return { rows: [], entropy: 0, keptCount: 0 };
+
+  let baseTopK: TopKOption[] = [];
+  let p1TopK: TopKOption[] = [];
+  let entropy = waterfall.entropy ?? 0;
+
+  if (loopControl && waterfall.passes && waterfall.passes.length > 0) {
+    const passObj =
+      waterfall.passes.find((p) => p.numPasses === activePass) ??
+      waterfall.passes[waterfall.passes.length - 1];
+    baseTopK = passObj.topK;
+    entropy = passObj.entropy;
+    p1TopK = waterfall.passes[0]?.topK ?? [];
+  } else {
+    baseTopK = waterfall.topK ?? waterfall.passes?.[0]?.topK ?? [];
+    entropy = waterfall.entropy ?? waterfall.passes?.[0]?.entropy ?? 0;
+  }
+
+  if (baseTopK.length === 0) return { rows: [], entropy, keptCount: 0 };
+
+  const p1Map = new Map<number, TopKOption>();
+  for (const o of p1TopK) p1Map.set(o.id, o);
+
+  // Union of base pass and pass-1 candidates when contrastive steering is active
+  const byId = new Map<number, { id: number; text: string; baseLp: number; p1Lp: number; rawProb: number }>();
+  const floorLp = Math.min(...baseTopK.map((o) => o.logprob)) - 1.5;
+
+  for (const o of baseTopK) {
+    const p1 = p1Map.get(o.id);
+    byId.set(o.id, {
+      id: o.id,
+      text: o.text,
+      baseLp: o.logprob,
+      p1Lp: p1 ? p1.logprob : floorLp,
+      rawProb: o.prob,
+    });
+  }
+
+  const useLoopSteer = loopControl && activePass >= 2 && Math.abs(loopAlpha) > 0.001 && p1TopK.length > 0;
+  if (useLoopSteer) {
+    for (const p1 of p1TopK) {
+      if (!byId.has(p1.id)) {
+        byId.set(p1.id, {
+          id: p1.id,
+          text: p1.text,
+          baseLp: floorLp,
+          p1Lp: p1.logprob,
+          rawProb: Math.exp(floorLp),
+        });
+      }
+    }
+  }
+
+  const temp = Math.max(0.05, temperature);
+  const scored = Array.from(byId.values()).map((entry) => {
+    const steeredLp = useLoopSteer
+      ? entry.baseLp + loopAlpha * (entry.baseLp - entry.p1Lp)
+      : entry.baseLp;
+    return {
+      ...entry,
+      scaled: steeredLp / temp,
+    };
+  });
+
+  const maxScaled = Math.max(...scored.map((s) => s.scaled));
+  const exps = scored.map((s) => Math.exp(Math.max(-40, s.scaled - maxScaled)));
+  const sumExp = exps.reduce((a, b) => a + b, 0) || 1;
+  const rawProbs = exps.map((e) => e / sumExp);
+  const maxP = Math.max(...rawProbs);
+  const minPThresh = minP > 0 ? maxP * minP : 0;
+
+  // Apply Min-P pruning and renormalize kept weights so users see exact effective odds
+  const keptMask = rawProbs.map((p) => p >= minPThresh - 1e-9);
+  const keptSum = rawProbs.reduce((acc, p, i) => (keptMask[i] ? acc + p : acc), 0) || 1;
+
+  const rows: LiveSpectrumRow[] = scored
+    .map((s, i) => ({
+      id: s.id,
+      text: s.text,
+      rawProb: s.rawProb,
+      steeredProb: keptMask[i] ? rawProbs[i] / keptSum : rawProbs[i],
+      p1Prob: p1Map.get(s.id)?.prob ?? null,
+      pruned: !keptMask[i],
+    }))
+    .sort((a, b) => {
+      if (a.pruned !== b.pruned) return a.pruned ? 1 : -1;
+      return b.steeredProb - a.steeredProb;
+    });
+
+  // Compute live entropy of kept distribution
+  let liveEntropy = 0;
+  let keptCount = 0;
+  for (const r of rows) {
+    if (!r.pruned && r.steeredProb > 1e-9) {
+      keptCount++;
+      liveEntropy -= r.steeredProb * Math.log2(r.steeredProb);
+    }
+  }
+
+  return { rows: rows.slice(0, 8), entropy: liveEntropy || entropy, keptCount };
+}
 
 export const ScopeView: React.FC<ScopeViewProps> = ({
   promptText,
@@ -62,10 +233,12 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
 }) => {
   const [cone, setCone] = useState<ConeResponse | null>(fixtureCone ?? null);
   const [coneLoading, setConeLoading] = useState(false);
-  const [coneDepth, setConeDepth] = useState(2);
+  const [coneDepth, setConeDepth] = useState(3);
 
   const [waterfall, setWaterfall] = useState<ProbeResponse | null>(fixtureWaterfall ?? null);
   const [wfLoading, setWfLoading] = useState(false);
+  const [inspectPass, setInspectPass] = useState<number>(3);
+  const [mobileTab, setMobileTab] = useState<"eq" | "forks" | "compare">("eq");
 
   const [raceLanes, setRaceLanes] = useState<RaceLane[]>(INITIAL_LANES);
   const [racing, setRacing] = useState(false);
@@ -92,7 +265,7 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
         }),
         probeNextTokens({
           prompt: promptText,
-          topK: 8,
+          topK: 10,
           loopLens: loopControl,
           prependBos: sampler.prependBos,
         }),
@@ -111,6 +284,24 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
     loadDiagnostics();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [promptText, coneDepth, sampler.numPasses, modelReady, loopControl, fixtureCone, fixtureWaterfall]);
+
+  const liveSpectrum = useMemo(
+    () =>
+      computeLiveSpectrum(
+        waterfall,
+        inspectPass,
+        loopControl,
+        sampler.temperature,
+        sampler.minP,
+        sampler.loopAlpha
+      ),
+    [waterfall, inspectPass, loopControl, sampler.temperature, sampler.minP, sampler.loopAlpha]
+  );
+
+  const collapsedForks = useMemo(
+    () => (cone ? cone.children.map(collapseForkNode) : []),
+    [cone]
+  );
 
   const runLoopRace = async () => {
     if (!modelReady || racing) return;
@@ -162,15 +353,15 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
     }
   };
 
-  const renderConeBranch = (node: ConeNode, depthIdx: number): React.ReactNode => {
+  const renderCollapsedBranch = (node: CollapsedForkNode, depthIdx: number): React.ReactNode => {
     const pct = node.prob * 100;
     const cumPct = node.cumProb * 100;
     return (
-      <div key={`${depthIdx}-${node.tokenId}-${node.cumProb}`} className="cone-branch">
+      <div key={`${depthIdx}-${node.tokenId}-${node.text}`} className="cone-branch">
         <button
           className="cone-chip"
           onClick={() => onForkFromTokenId(node.tokenId, node.text)}
-          title={`Word odds ${pct.toFixed(1)}% · path odds ${cumPct.toFixed(1)}% — click to branch`}
+          title={`Odds ${pct.toFixed(1)}% · path odds ${cumPct.toFixed(1)}% — click to branch`}
         >
           <span
             className="cone-chip-bar"
@@ -186,17 +377,14 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
         </button>
         {node.children.length > 0 && (
           <div className="cone-children">
-            {node.children.map((child) => renderConeBranch(child, depthIdx + 1))}
+            {node.children.map((child) => renderCollapsedBranch(child, depthIdx + 1))}
           </div>
         )}
       </div>
     );
   };
 
-  const p1Map = new Map<number, number>();
-  if (waterfall?.passes?.[0]) {
-    for (const opt of waterfall.passes[0].topK) p1Map.set(opt.id, opt.prob);
-  }
+  const cue = confidenceCue(liveSpectrum.entropy);
 
   return (
     <div className="scope-shell">
@@ -215,17 +403,196 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
         </button>
       </div>
 
+      {/* Mobile segmented tabs so Inspect feels crisp instead of an endless scroll stack */}
+      <div className="scope-mobile-tabs">
+        <button
+          className={`scope-mob-tab ${mobileTab === "eq" ? "active" : ""}`}
+          onClick={() => setMobileTab("eq")}
+        >
+          Next Word
+        </button>
+        <button
+          className={`scope-mob-tab ${mobileTab === "forks" ? "active" : ""}`}
+          onClick={() => setMobileTab("forks")}
+        >
+          Paths Ahead
+        </button>
+        {loopControl && (
+          <button
+            className={`scope-mob-tab ${mobileTab === "compare" ? "active" : ""}`}
+            onClick={() => setMobileTab("compare")}
+          >
+            Compare 1–4×
+          </button>
+        )}
+      </div>
+
       <div className="scope-grid">
-        {/* Panel 1: Probability Tree */}
-        <section className="scope-card">
+        {/* Panel 1: Live 60fps Next-Word Spectrum + Interactive Dials (Audio EQ + Chess Depth) */}
+        <section className={`scope-card ${mobileTab !== "eq" ? "scope-mob-hide" : ""}`}>
+          <div className="scope-card-head">
+            <div className="scope-card-title">
+              <Sliders size={14} />
+              <span>Next Word</span>
+              {liveSpectrum.rows.length > 0 && (
+                <span
+                  className={`scope-cue is-${cue.tone}`}
+                  title={`Entropy ${liveSpectrum.entropy.toFixed(1)} bits`}
+                >
+                  {cue.label}
+                </span>
+              )}
+            </div>
+            <div className="scope-card-controls">
+              {loopControl && waterfall?.passes && waterfall.passes.length > 1 ? (
+                <div className="loop-pills" title="Inspect thinking depth (Pass 1 → Pass 3)">
+                  {waterfall.passes.map((p) => (
+                    <button
+                      key={p.numPasses}
+                      className={`loop-pill ${inspectPass === p.numPasses ? "active" : ""}`}
+                      onClick={() => setInspectPass(p.numPasses)}
+                    >
+                      {p.numPasses}×
+                    </button>
+                  ))}
+                </div>
+              ) : liveSpectrum.rows.length > 0 ? (
+                <span className="scope-meta">
+                  {liveSpectrum.keptCount} active
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          {wfLoading && !waterfall ? (
+            <div className="scope-placeholder">Sampling next-word odds…</div>
+          ) : liveSpectrum.rows.length > 0 ? (
+            <div className="eq-list">
+              {liveSpectrum.rows.map((row) => {
+                const pct = row.steeredProb * 100;
+                const delta =
+                  loopControl && inspectPass >= 2 && row.p1Prob !== null
+                    ? (row.steeredProb - row.p1Prob) * 100
+                    : null;
+                return (
+                  <button
+                    key={row.id}
+                    className={`eq-row ${row.pruned ? "is-pruned" : ""}`}
+                    onClick={() => onForkFromTokenId(row.id, row.text)}
+                    title={
+                      row.pruned
+                        ? "Filtered out by current Min-P — click anyway to branch from this word"
+                        : "Click to branch from this word"
+                    }
+                  >
+                    <div
+                      className="eq-bar"
+                      style={{
+                        width: `${Math.min(100, Math.max(2, pct))}%`,
+                        backgroundColor: row.pruned
+                          ? "var(--surface-tint)"
+                          : `color-mix(in srgb, ${probAccentColor(row.steeredProb)} 22%, transparent)`,
+                      }}
+                    />
+                    <code className="wf-glyph">{formatTokenVisible(row.text)}</code>
+                    <span className="wf-pct">
+                      {row.pruned ? (
+                        <span className="eq-pruned-tag">cut</span>
+                      ) : (
+                        <>
+                          {pct >= 1 ? `${pct.toFixed(1)}%` : `${pct.toFixed(2)}%`}
+                          {delta !== null && Math.abs(delta) >= 1.5 && (
+                            <span className={delta > 0 ? "delta-up" : "delta-down"}>
+                              {delta > 0 ? "↑" : "↓"}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="scope-placeholder">No next-word odds yet.</div>
+          )}
+
+          {/* Live 60fps Interactive Dials — turn any dial and watch the spectrum respond immediately */}
+          <div className="eq-controls">
+            <div className="eq-dial">
+              <div className="eq-dial-head">
+                <span>Temperature</span>
+                <span className="steer-val">{sampler.temperature.toFixed(2)}</span>
+              </div>
+              <input
+                type="range"
+                data-dial="temperature"
+                min={0.05}
+                max={1.8}
+                step={0.05}
+                value={sampler.temperature}
+                onChange={(e) =>
+                  onSamplerChange({ ...sampler, temperature: Number(e.target.value) })
+                }
+              />
+            </div>
+
+            <div className="eq-dial">
+              <div className="eq-dial-head">
+                <span>Min-P cutoff</span>
+                <span className="steer-val">{sampler.minP.toFixed(2)}</span>
+              </div>
+              <input
+                type="range"
+                data-dial="minP"
+                min={0}
+                max={0.35}
+                step={0.01}
+                value={sampler.minP}
+                onChange={(e) =>
+                  onSamplerChange({ ...sampler, minP: Number(e.target.value) })
+                }
+              />
+            </div>
+
+            {loopControl && (
+              <div className="eq-dial wide">
+                <div className="eq-dial-head">
+                  <span>Loop Strength</span>
+                  <span className="steer-val">
+                    {sampler.loopAlpha === 0
+                      ? "Default (0.0)"
+                      : sampler.loopAlpha > 0
+                        ? `Stronger (+${sampler.loopAlpha.toFixed(1)})`
+                        : `Lighter (${sampler.loopAlpha.toFixed(1)})`}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  data-dial="loopAlpha"
+                  min={-1.0}
+                  max={1.4}
+                  step={0.1}
+                  value={sampler.loopAlpha}
+                  onChange={(e) =>
+                    onSamplerChange({ ...sampler, loopAlpha: Number(e.target.value) })
+                  }
+                />
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Panel 2: Smart Fork Tree (Principal Variations — skips deterministic filler) */}
+        <section className={`scope-card ${mobileTab !== "forks" ? "scope-mob-hide" : ""}`}>
           <div className="scope-card-head">
             <div className="scope-card-title">
               <GitBranch size={14} />
-              <span>Probability Tree</span>
+              <span>Paths Ahead</span>
             </div>
             <div className="scope-card-controls">
-              <span className="scope-meta">
-                {cone ? `Uncertainty ${cone.entropy.toFixed(1)}b` : ""}
+              <span className="scope-meta" title="Entropy at cursor">
+                {cone ? `${cone.entropy.toFixed(1)}b` : ""}
               </span>
               <div className="loop-pills">
                 {[2, 3].map((d) => (
@@ -243,154 +610,25 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
 
           <div className="cone-canvas">
             {coneLoading && !cone ? (
-              <div className="scope-placeholder">Calculating likely paths…</div>
-            ) : cone && cone.children.length > 0 ? (
+              <div className="scope-placeholder">Mapping likely paths…</div>
+            ) : collapsedForks.length > 0 ? (
               <div className="cone-root-list">
-                {cone.children.map((c) => renderConeBranch(c, 0))}
+                {collapsedForks.map((c) => renderCollapsedBranch(c, 0))}
               </div>
             ) : (
-              <div className="scope-placeholder">No predictions yet.</div>
+              <div className="scope-placeholder">No paths yet.</div>
             )}
           </div>
-        </section>
-
-        {/* Panel 2: Loop Passes (1 -> 2 -> 3) + Loop Strength, or single Next-Word Odds when loopControl=false */}
-        <section className="scope-card">
-          <div className="scope-card-head">
-            <div className="scope-card-title">
-              <Layers size={14} />
-              <span>{loopControl ? "Loop Passes (1 → 2 → 3)" : "Next-Word Odds"}</span>
-            </div>
-            {loopControl && waterfall?.passes ? (
-              <span className="scope-meta" title="Next-word uncertainty across passes">
-                {waterfall.passes.map((p) => `${p.entropy.toFixed(1)}b`).join(" → ")}
-              </span>
-            ) : waterfall?.entropy !== undefined ? (
-              <span className="scope-meta" title="Next-word uncertainty">
-                Uncertainty {waterfall.entropy.toFixed(1)}b
-              </span>
-            ) : null}
-          </div>
-
-          {wfLoading && !waterfall ? (
-            <div className="scope-placeholder">
-              {loopControl ? "Comparing passes…" : "Sampling next-word odds…"}
-            </div>
-          ) : loopControl && waterfall?.passes ? (
-            <div className="wf-cols">
-              {waterfall.passes.map((pass) => (
-                <div key={pass.numPasses} className="wf-col">
-                  <div className="wf-col-head">
-                    <span>
-                      Pass {pass.numPasses}
-                      {pass.numPasses === 3 ? " (default)" : ""}
-                    </span>
-                    <span className="wf-ent">{pass.entropy.toFixed(1)}b</span>
-                  </div>
-                  <div className="wf-rows">
-                    {pass.topK.slice(0, 6).map((opt) => {
-                      const pct = opt.prob * 100;
-                      const prevP = p1Map.get(opt.id);
-                      const delta =
-                        pass.numPasses === 3 && prevP !== undefined
-                          ? (opt.prob - prevP) * 100
-                          : null;
-                      return (
-                        <button
-                          key={opt.id}
-                          className="wf-row"
-                          onClick={() => onForkFromTokenId(opt.id, opt.text)}
-                        >
-                          <div
-                            className="wf-bar"
-                            style={{
-                              width: `${Math.min(100, pct)}%`,
-                              backgroundColor: `color-mix(in srgb, ${probAccentColor(opt.prob)} 18%, transparent)`,
-                            }}
-                          />
-                          <code className="wf-glyph">
-                            {formatTokenVisible(opt.text)}
-                          </code>
-                          <span className="wf-pct">
-                            {pct.toFixed(1)}%
-                            {delta !== null && Math.abs(delta) >= 1 && (
-                              <span className={delta > 0 ? "delta-up" : "delta-down"}>
-                                {delta > 0 ? "↑" : "↓"}
-                              </span>
-                            )}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : waterfall?.topK || waterfall?.passes?.[0]?.topK ? (
-            <div className="wf-rows">
-              {(waterfall.topK ?? waterfall.passes?.[0]?.topK ?? []).slice(0, 8).map((opt) => {
-                const pct = opt.prob * 100;
-                return (
-                  <button
-                    key={opt.id}
-                    className="wf-row"
-                    onClick={() => onForkFromTokenId(opt.id, opt.text)}
-                  >
-                    <div
-                      className="wf-bar"
-                      style={{
-                        width: `${Math.min(100, pct)}%`,
-                        backgroundColor: `color-mix(in srgb, ${probAccentColor(opt.prob)} 18%, transparent)`,
-                      }}
-                    />
-                    <code className="wf-glyph">
-                      {formatTokenVisible(opt.text)}
-                    </code>
-                    <span className="wf-pct">{pct.toFixed(1)}%</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-
-          {loopControl && (
-            <div className="steer-box">
-              <div className="steer-head">
-                <Sliders size={13} />
-                <span>Loop Strength</span>
-                <span className="steer-val">
-                  {sampler.loopAlpha === 0
-                    ? "Default (0.0)"
-                    : sampler.loopAlpha > 0
-                      ? `Stronger (+${sampler.loopAlpha.toFixed(1)})`
-                      : `Lighter (${sampler.loopAlpha.toFixed(1)})`}
-                </span>
-              </div>
-              <input
-                type="range"
-                min={-1.0}
-                max={1.4}
-                step={0.1}
-                value={sampler.loopAlpha}
-                onChange={(e) =>
-                  onSamplerChange({ ...sampler, loopAlpha: Number(e.target.value) })
-                }
-              />
-              <div className="steer-hint">
-                Amplifies or softens the difference between 3 passes and 1 pass when generating branches.
-              </div>
-            </div>
-          )}
         </section>
       </div>
 
       {/* Panel 3: Compare Loop Passes side-by-side (only on loop-capable backends) */}
       {loopControl && (
-        <section className="scope-card race-card">
+        <section className={`scope-card race-card ${mobileTab !== "compare" ? "scope-mob-hide" : ""}`}>
           <div className="scope-card-head">
             <div className="scope-card-title">
               <Layers size={14} />
-              <span>Compare Loop Passes</span>
+              <span>Compare Passes (1×–4×)</span>
             </div>
             {racing ? (
               <button

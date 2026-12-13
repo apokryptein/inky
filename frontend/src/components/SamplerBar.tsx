@@ -1,7 +1,13 @@
 import React, { useState } from "react";
 import { ChevronDown, ChevronUp, GitBranch, Sliders, Square } from "lucide-react";
-import type { SamplerConfig } from "../types";
+import type { SamplerConfig, StopMode } from "../types";
 import { modKey } from "../utils/platform";
+
+const STOP_MODES: { id: StopMode; label: string; title: string }[] = [
+  { id: "natural", label: "Natural", title: "Finish cleanly at a paragraph or sentence break near your length scale" },
+  { id: "fork", label: "Fork", title: "Pause right before an uncertain crossroads so you can choose what happens next" },
+  { id: "exact", label: "Exact", title: "Stop strictly at the token count" },
+];
 
 interface SamplerBarProps {
   sampler: SamplerConfig;
@@ -71,7 +77,7 @@ export const SamplerBar: React.FC<SamplerBarProps> = ({
         <div className="transport-sep sampler-desktop-only" />
 
         <div className="sampler-mobile-summary">
-          <span>{sampler.n}×{sampler.maxTokens}</span>
+          <span>{sampler.n}×{sampler.stopMode === "natural" ? "Nat" : sampler.stopMode === "fork" ? "Fork" : sampler.maxTokens}</span>
           <span>·</span>
           <span>T {sampler.temperature.toFixed(2)}</span>
           {loopControl && (
@@ -106,6 +112,22 @@ export const SamplerBar: React.FC<SamplerBarProps> = ({
             onChange={(e) => set("maxTokens", Number(e.target.value))}
           />
           <span className="sampler-val">{sampler.maxTokens}</span>
+        </div>
+
+        <div className="sampler-field sampler-desktop-only">
+          <label title="How each branch decides where to pause">Stop</label>
+          <div className="loop-pills">
+            {STOP_MODES.map((m) => (
+              <button
+                key={m.id}
+                className={`loop-pill ${sampler.stopMode === m.id ? "active" : ""}`}
+                onClick={() => set("stopMode", m.id)}
+                title={m.title}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="sampler-field sampler-desktop-only">
@@ -192,6 +214,21 @@ export const SamplerBar: React.FC<SamplerBarProps> = ({
                 onChange={(e) => set("temperature", Number(e.target.value))}
               />
               <span className="sampler-val">{sampler.temperature.toFixed(2)}</span>
+            </div>
+            <div className="sampler-field">
+              <label>Stop</label>
+              <div className="loop-pills">
+                {STOP_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    className={`loop-pill ${sampler.stopMode === m.id ? "active" : ""}`}
+                    onClick={() => set("stopMode", m.id)}
+                    title={m.title}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
             </div>
             {loopControl && (
               <div className="sampler-field">

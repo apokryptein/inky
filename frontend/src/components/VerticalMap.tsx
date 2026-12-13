@@ -54,13 +54,25 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [transform, setTransform] = useState({ x: 24, y: 24, scale: 1 });
+  const [animateCamera, setAnimateCamera] = useState(false);
+  const animateTimerRef = useRef<number | null>(null);
   const [isDragging, setIsDragging] = useState(false);
-  const dragStartRef = useRef({ x: 0, y: 0, tx: 0, ty: 0 });
+  const dragStartRef = useRef({ x: 0, y: 0, tx: 0, ty: 0, moved: false });
   const touchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchStartRef = useRef<{ dist: number; scale: number; mx: number; my: number; tx: number; ty: number } | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [viewportSize, setViewportSize] = useState({ w: 0, h: 0 });
+  const hasFittedKeyRef = useRef<string>("");
+  const transformRef = useRef(transform);
+  transformRef.current = transform;
+
+  const triggerSmoothCamera = useCallback((next: { x: number; y: number; scale: number }) => {
+    if (animateTimerRef.current) window.clearTimeout(animateTimerRef.current);
+    setAnimateCamera(true);
+    setTransform(next);
+    animateTimerRef.current = window.setTimeout(() => setAnimateCamera(false), 240);
+  }, []);
 
   // Adaptive upgrade: stretching the Map sidebar past 250px smoothly unlocks full pan/zoom!
   const isWideSidebar = compact && viewportSize.w >= 250;
@@ -92,85 +104,134 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
     setHoveredId(null);
   }, [tree.activeNodeId]);
 
-  const fitView = useCallback(() => {
-    const container = containerRef.current;
-    if (!container || layout.nodes.length === 0) return;
-    const rect = container.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
+  const computeFitTransform = useCallback(
+    (focusActiveOnly: boolean): { x: number; y: number; scale: number } | null => {
+      const container = containerRef.current;
+      if (!container || layout.nodes.length === 0) return null;
+      const rect = container.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return null;
 
-    if (compact && !isWideSidebar) {
-      const target =
-        layout.nodes.find((n) => n.id === tree.activeNodeId) ?? layout.nodes[0];
-      const childSet = new Set(tree.nodes[tree.activeNodeId]?.children ?? []);
-      const focusNodes = layout.nodes.filter(
-        (n) => n.id === target.id || childSet.has(n.id)
-      );
-      let fMinX = Infinity,
-        fMaxX = -Infinity,
-        fMinY = Infinity,
-        fMaxY = -Infinity;
-      for (const n of focusNodes) {
-        fMinX = Math.min(fMinX, n.x);
-        fMaxX = Math.max(fMaxX, n.x + n.w);
-        fMinY = Math.min(fMinY, n.y);
-        fMaxY = Math.max(fMaxY, n.y + n.h);
+      if (focusActiveOnly) {
+        const target =
+          layout.nodes.find((n) => n.id === tree.activeNodeId) ?? layout.nodes[0];
+        const childSet = new Set(tree.nodes[tree.activeNodeId]?.children ?? []);
+        const focusNodes = layout.nodes.filter(
+          (n) => n.id === target.id || childSet.has(n.id)
+        );
+        let fMinX = Infinity,
+          fMaxX = -Infinity,
+          fMinY = Infinity,
+          fMaxY = -Infinity;
+        for (const n of focusNodes) {
+          fMinX = Math.min(fMinX, n.x);
+          fMaxX = Math.max(fMaxX, n.x + n.w);
+          fMinY = Math.min(fMinY, n.y);
+          fMaxY = Math.max(fMaxY, n.y + n.h);
+        }
+        const focusW = Math.max(40, fMaxX - fMinX + 24);
+        const focusH = Math.max(80, fMaxY - fMinY + 54);
+        const fitFocusScale = Math.min(rect.width / focusW, rect.height / focusH);
+        const scale = Math.max(0.24, Math.min(0.95, fitFocusScale));
+        const fCenterX = (fMinX + fMaxX) / 2;
+        const x = rect.width * 0.5 - fCenterX * scale;
+        const y = Math.min(20, rect.height * 0.22 - fMinY * scale);
+        return { x, y, scale };
       }
-      const focusW = Math.max(40, fMaxX - fMinX + 24);
-      const focusH = Math.max(80, fMaxY - fMinY + 54);
-      const fitFocusScale = Math.min(rect.width / focusW, rect.height / focusH);
-      const scale = Math.max(0.24, Math.min(0.95, fitFocusScale));
-      const fCenterX = (fMinX + fMaxX) / 2;
-      const x = rect.width * 0.5 - fCenterX * scale;
-      const y = Math.min(20, rect.height * 0.22 - fMinY * scale);
-      setTransform({ x, y, scale });
-      return;
-    }
 
-    let minX = Infinity,
-      minY = Infinity,
-      maxX = -Infinity,
-      maxY = -Infinity;
-    for (const n of layout.nodes) {
-      minX = Math.min(minX, n.x);
-      minY = Math.min(minY, n.y);
-      maxX = Math.max(maxX, n.x + n.w);
-      maxY = Math.max(maxY, n.y + n.h);
-    }
+      let minX = Infinity,
+        minY = Infinity,
+        maxX = -Infinity,
+        maxY = -Infinity;
+      for (const n of layout.nodes) {
+        minX = Math.min(minX, n.x);
+        minY = Math.min(minY, n.y);
+        maxX = Math.max(maxX, n.x + n.w);
+        maxY = Math.max(maxY, n.y + n.h);
+      }
 
-    const padX = isWideSidebar ? 54 : 110;
-    const padY = isWideSidebar ? 64 : 120;
-    const bw = Math.max(80, maxX - minX + padX);
-    const bh = Math.max(100, maxY - minY + padY);
-    const scale = Math.max(
-      0.18,
-      Math.min(1.25, Math.min(rect.width / bw, rect.height / bh))
-    );
-    const x = (rect.width - (maxX - minX) * scale) / 2 - minX * scale;
-    const y = (rect.height - (maxY - minY) * scale) / 2 - minY * scale - 10;
-    setTransform({ x, y, scale });
-  }, [compact, isWideSidebar, layout.nodes, tree.activeNodeId, tree.nodes]);
+      const padX = isWideSidebar ? 54 : 100;
+      const padY = isWideSidebar ? 64 : 100;
+      const bw = Math.max(80, maxX - minX + padX);
+      const bh = Math.max(100, maxY - minY + padY);
+      const scale = Math.max(
+        0.18,
+        Math.min(1.25, Math.min(rect.width / bw, rect.height / bh))
+      );
+      const x = (rect.width - (maxX - minX) * scale) / 2 - minX * scale;
+      const y = (rect.height - (maxY - minY) * scale) / 2 - minY * scale - 8;
+      return { x, y, scale };
+    },
+    [isWideSidebar, layout.nodes, tree.activeNodeId, tree.nodes]
+  );
+
+  const fitView = useCallback(
+    (smooth = true) => {
+      const next = computeFitTransform(compact && !isWideSidebar);
+      if (!next) return;
+      if (smooth) triggerSmoothCamera(next);
+      else setTransform(next);
+    },
+    [compact, computeFitTransform, isWideSidebar, triggerSmoothCamera]
+  );
 
   const centerOnActive = useCallback(() => {
     const container = containerRef.current;
     const target = layout.nodes.find((n) => n.id === tree.activeNodeId);
     if (!container || !target) return;
     const rect = container.getBoundingClientRect();
-    setTransform((prev) => ({
-      ...prev,
-      x: rect.width * 0.5 - (target.x + target.w / 2) * prev.scale,
-      y: rect.height * 0.45 - (target.y + target.h / 2) * prev.scale,
-    }));
-  }, [layout.nodes, tree.activeNodeId]);
+    const cur = transformRef.current;
+    triggerSmoothCamera({
+      scale: cur.scale,
+      x: rect.width * 0.5 - (target.x + target.w / 2) * cur.scale,
+      y: rect.height * 0.45 - (target.y + target.h / 2) * cur.scale,
+    });
+  }, [layout.nodes, tree.activeNodeId, triggerSmoothCamera]);
 
+  // Fit ONLY on document switch, hoist switch, layout mode change, or initial mount — NEVER yanking user pan on node select!
   useEffect(() => {
-    fitView();
-  }, [tree.id, hoistRootId, compact, isWideSidebar, layout.nodes.length, viewportSize.w, viewportSize.h, fitView]);
-
-  useEffect(() => {
-    if (compact && !isWideSidebar) {
-      fitView();
+    if (viewportSize.w === 0 || viewportSize.h === 0 || layout.nodes.length === 0) return;
+    const fitKey = `${tree.id}|${hoistRootId || ""}|${compact}|${isWideSidebar}`;
+    if (hasFittedKeyRef.current !== fitKey) {
+      hasFittedKeyRef.current = fitKey;
+      const next = computeFitTransform(compact && !isWideSidebar);
+      if (next) setTransform(next);
     }
-  }, [compact, isWideSidebar, tree.activeNodeId, fitView]);
+  }, [tree.id, hoistRootId, compact, isWideSidebar, viewportSize.w, viewportSize.h, layout.nodes.length, computeFitTransform]);
+
+  // In narrow non-pannable compact sidebar only, gently keep active node framed
+  useEffect(() => {
+    if (compact && !isWideSidebar && viewportSize.w > 0) {
+      const next = computeFitTransform(true);
+      if (next) triggerSmoothCamera(next);
+    }
+  }, [compact, isWideSidebar, tree.activeNodeId, viewportSize.w, computeFitTransform, triggerSmoothCamera]);
+
+  // In full pannable Map, ONLY gently nudge camera if newly selected node is actually offscreen!
+  useEffect(() => {
+    if (compact || viewportSize.w === 0) return;
+    const container = containerRef.current;
+    const target = layout.nodes.find((n) => n.id === tree.activeNodeId);
+    if (!container || !target) return;
+    const rect = container.getBoundingClientRect();
+    const cur = transformRef.current;
+    const sx = target.x * cur.scale + cur.x;
+    const sy = target.y * cur.scale + cur.y;
+    const sw = target.w * cur.scale;
+    const sh = target.h * cur.scale;
+    const margin = 36;
+    const offscreen =
+      sx + sw < margin ||
+      sx > rect.width - margin ||
+      sy + sh < margin ||
+      sy > rect.height - margin;
+    if (offscreen) {
+      triggerSmoothCamera({
+        scale: cur.scale,
+        x: rect.width * 0.5 - (target.x + target.w / 2) * cur.scale,
+        y: rect.height * 0.45 - (target.y + target.h / 2) * cur.scale,
+      });
+    }
+  }, [compact, tree.activeNodeId, layout.nodes, viewportSize.w, triggerSmoothCamera]);
 
   useEffect(() => {
     if (!allowPanZoom) return;
@@ -178,13 +239,20 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
     if (!container) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      // Always immediate 60fps during wheel/pinch — never fight a CSS transition!
+      if (animateTimerRef.current) window.clearTimeout(animateTimerRef.current);
+      setAnimateCamera(false);
       const rect = container.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
-      if (e.ctrlKey || e.metaKey || Math.abs(e.deltaX) < 0.5) {
-        const factor = e.deltaY < 0 ? 1.1 : 0.91;
+      const isPinchOrMouseZoom =
+        e.ctrlKey ||
+        e.metaKey ||
+        (Math.abs(e.deltaX) < 0.5 && (e.deltaMode !== 0 || Math.abs(e.deltaY) >= 48));
+      if (isPinchOrMouseZoom) {
+        const zoomStep = Math.exp(-e.deltaY * (e.ctrlKey ? 0.008 : 0.0022));
         setTransform((prev) => {
-          const nextScale = Math.max(0.18, Math.min(2.6, prev.scale * factor));
+          const nextScale = Math.max(0.18, Math.min(2.8, prev.scale * zoomStep));
           const ratio = nextScale / prev.scale;
           return {
             scale: nextScale,
@@ -209,6 +277,8 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if ((e.target as HTMLElement).closest("[data-bar-node]")) return;
 
+    if (animateTimerRef.current) window.clearTimeout(animateTimerRef.current);
+    setAnimateCamera(false);
     touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 
@@ -218,24 +288,27 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
       const rect = containerRef.current?.getBoundingClientRect();
       const mx = (pts[0].x + pts[1].x) / 2 - (rect?.left ?? 0);
       const my = (pts[0].y + pts[1].y) / 2 - (rect?.top ?? 0);
+      const cur = transformRef.current;
       pinchStartRef.current = {
         dist: Math.max(10, dist),
-        scale: transform.scale,
+        scale: cur.scale,
         mx,
         my,
-        tx: transform.x,
-        ty: transform.y,
+        tx: cur.x,
+        ty: cur.y,
       };
       setIsDragging(true);
       return;
     }
 
     setIsDragging(true);
+    const cur = transformRef.current;
     dragStartRef.current = {
       x: e.clientX,
       y: e.clientY,
-      tx: transform.x,
-      ty: transform.y,
+      tx: cur.x,
+      ty: cur.y,
+      moved: false,
     };
   };
 
@@ -247,20 +320,26 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
     if (touchPointersRef.current.size === 2 && pinchStartRef.current) {
       const pts = Array.from(touchPointersRef.current.values());
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const rect = containerRef.current?.getBoundingClientRect();
+      const curMx = (pts[0].x + pts[1].x) / 2 - (rect?.left ?? 0);
+      const curMy = (pts[0].y + pts[1].y) / 2 - (rect?.top ?? 0);
       const start = pinchStartRef.current;
-      const nextScale = Math.max(0.18, Math.min(2.6, start.scale * (dist / start.dist)));
+      const nextScale = Math.max(0.18, Math.min(2.8, start.scale * (dist / start.dist)));
       const ratio = nextScale / start.scale;
       setTransform({
         scale: nextScale,
-        x: start.mx - (start.mx - start.tx) * ratio,
-        y: start.my - (start.my - start.ty) * ratio,
+        x: curMx - (start.mx - start.tx) * ratio,
+        y: curMy - (start.my - start.ty) * ratio,
       });
       return;
     }
+    const dx = e.clientX - dragStartRef.current.x;
+    const dy = e.clientY - dragStartRef.current.y;
+    if (Math.hypot(dx, dy) > 5) dragStartRef.current.moved = true;
     setTransform((prev) => ({
       ...prev,
-      x: dragStartRef.current.tx + (e.clientX - dragStartRef.current.x),
-      y: dragStartRef.current.ty + (e.clientY - dragStartRef.current.y),
+      x: dragStartRef.current.tx + dx,
+      y: dragStartRef.current.ty + dy,
     }));
   };
 
@@ -317,7 +396,7 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
             {isWideSidebar && (
               <button
                 className="vmap-expand-btn"
-                onClick={fitView}
+                onClick={() => fitView(true)}
                 title="Fit entire tree"
               >
                 Fit
@@ -368,7 +447,7 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
         )}
 
         <div
-          className={`vmap-world ${isDragging ? "no-transition" : ""}`}
+          className={`vmap-world ${animateCamera ? "is-animating" : ""}`}
           style={{
             transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.scale})`,
           }}
@@ -498,6 +577,16 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
                     onHoverNode?.(null);
                   }}
                 >
+                  {/* Generous invisible hit-pad for effortless touch & click targeting */}
+                  <rect
+                    className="vmap-hit-pad"
+                    x={vn.x - (compact && !isWideSidebar ? 6 : 12)}
+                    y={vn.y - (compact && !isWideSidebar ? 6 : 10)}
+                    width={vn.w + (compact && !isWideSidebar ? 12 : 24)}
+                    height={vn.h + (compact && !isWideSidebar ? 12 : 20)}
+                    fill="transparent"
+                  />
+
                   {isActive && (
                     <rect
                       x={vn.x - 3}
@@ -592,23 +681,39 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
         {allowPanZoom && (
           <div className="tree-controls">
             <button
-              onClick={() =>
-                setTransform((p) => ({
-                  ...p,
-                  scale: Math.min(2.6, p.scale * 1.18),
-                }))
-              }
+              onClick={() => {
+                const container = containerRef.current;
+                const rect = container?.getBoundingClientRect();
+                const cx = (rect?.width ?? 600) * 0.5;
+                const cy = (rect?.height ?? 400) * 0.5;
+                const cur = transformRef.current;
+                const nextScale = Math.min(2.8, cur.scale * 1.22);
+                const ratio = nextScale / cur.scale;
+                triggerSmoothCamera({
+                  scale: nextScale,
+                  x: cx - (cx - cur.x) * ratio,
+                  y: cy - (cy - cur.y) * ratio,
+                });
+              }}
               title="Zoom in"
             >
               <ZoomIn size={13} />
             </button>
             <button
-              onClick={() =>
-                setTransform((p) => ({
-                  ...p,
-                  scale: Math.max(0.18, p.scale * 0.85),
-                }))
-              }
+              onClick={() => {
+                const container = containerRef.current;
+                const rect = container?.getBoundingClientRect();
+                const cx = (rect?.width ?? 600) * 0.5;
+                const cy = (rect?.height ?? 400) * 0.5;
+                const cur = transformRef.current;
+                const nextScale = Math.max(0.18, cur.scale * 0.82);
+                const ratio = nextScale / cur.scale;
+                triggerSmoothCamera({
+                  scale: nextScale,
+                  x: cx - (cx - cur.x) * ratio,
+                  y: cy - (cy - cur.y) * ratio,
+                });
+              }}
               title="Zoom out"
             >
               <ZoomOut size={13} />
@@ -616,7 +721,7 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
             <button onClick={centerOnActive} title="Center on active turn">
               <Crosshair size={13} />
             </button>
-            <button onClick={fitView} title="Fit tree">
+            <button onClick={() => fitView(true)} title="Fit tree">
               <Maximize2 size={13} />
             </button>
           </div>

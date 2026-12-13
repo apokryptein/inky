@@ -22,9 +22,12 @@ export interface TokenSpan {
   p3Top1?: string;
 }
 
+export type StopMode = "natural" | "fork" | "exact";
+
 export interface SamplerConfig {
   n: number;
   maxTokens: number;
+  stopMode: StopMode;
   temperature: number;
   topP: number;
   minP: number;
@@ -226,6 +229,7 @@ export const THEMES: ThemeMeta[] = [
 export const DEFAULT_SAMPLER: SamplerConfig = {
   n: 4,
   maxTokens: 72,
+  stopMode: "natural",
   temperature: 0.85,
   topP: 0.95,
   minP: 0.03,

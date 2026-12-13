@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { GitBranch, ArrowRight } from "lucide-react";
 import type { LensMode, LoomNode, TokenSpan, TopKOption } from "../types";
 import {
@@ -189,118 +190,129 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
         );
       })}
 
-      {/* Floating hover tooltip (only shown when a highlight lens is active so Off stays peaceful) */}
-      {interactive && lens !== "clean" && hoveredToken && hoverRect && selectedIdx === null && (
-        <div
-          className="token-hover-hud"
-          style={{
-            left: Math.min(window.innerWidth - 280, Math.max(12, hoverRect.left)),
-            top: Math.max(12, hoverRect.top - 82),
-          }}
-        >
-          <div className="token-hud-top">
-            <code className="token-hud-glyph">
-              {formatTokenVisible(hoveredToken.tokenStr || hoveredToken.text)}
-            </code>
-            <span
-              className="token-hud-prob"
-              style={{ color: probAccentColor(hoveredToken.prob) }}
-            >
-              {(hoveredToken.prob * 100).toFixed(1)}%
-            </span>
-          </div>
-          <div className="token-hud-meta">
-            <span>Uncertainty {hoveredToken.entropy.toFixed(1)}b</span>
-            {hoveredToken.klBits !== undefined && (
-              <>
-                <span>·</span>
-                <span style={{ color: "var(--sig-loop)" }}>
-                  Loop shift {hoveredToken.klBits.toFixed(1)}b
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Alternatives Popover */}
-      {interactive && selectedToken && popoverRect && selectedIdx !== null && (
-        <div
-          ref={popoverRef}
-          className="token-surgery-popover"
-          style={{
-            left: Math.min(window.innerWidth - 324, Math.max(12, popoverRect.left)),
-            top: Math.min(window.innerHeight - 370, popoverRect.bottom + 8),
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="surgery-header">
-            <div className="surgery-title">
-              <GitBranch size={13} />
-              <span>Alternatives</span>
+      {/* Floating hover tooltip (portaled to body so transformed ancestors never trap position:fixed) */}
+      {interactive &&
+        lens !== "clean" &&
+        hoveredToken &&
+        hoverRect &&
+        selectedIdx === null &&
+        createPortal(
+          <div
+            className="token-hover-hud"
+            style={{
+              left: Math.min(window.innerWidth - 280, Math.max(12, hoverRect.left)),
+              top: Math.max(12, hoverRect.top - 82),
+            }}
+          >
+            <div className="token-hud-top">
+              <code className="token-hud-glyph">
+                {formatTokenVisible(hoveredToken.tokenStr || hoveredToken.text)}
+              </code>
+              <span
+                className="token-hud-prob"
+                style={{ color: probAccentColor(hoveredToken.prob) }}
+              >
+                {(hoveredToken.prob * 100).toFixed(1)}%
+              </span>
             </div>
-            <div className="surgery-entropy">
-              <span>Uncertainty {selectedToken.entropy.toFixed(1)}b</span>
-              {selectedToken.klBits !== undefined && (
-                <span style={{ color: "var(--sig-loop)", marginLeft: 6 }}>
-                  · Loop {selectedToken.klBits.toFixed(1)}b
-                </span>
+            <div className="token-hud-meta">
+              <span>Uncertainty {hoveredToken.entropy.toFixed(1)}b</span>
+              {hoveredToken.klBits !== undefined && (
+                <>
+                  <span>·</span>
+                  <span style={{ color: "var(--sig-loop)" }}>
+                    Loop shift {hoveredToken.klBits.toFixed(1)}b
+                  </span>
+                </>
               )}
             </div>
-          </div>
+          </div>,
+          document.body
+        )}
 
-          {selectedToken.top1Changed && selectedToken.p1Top1 && selectedToken.p3Top1 && (
-            <div className="surgery-loop-flip">
-              Pass 1 preferred <code>{formatTokenVisible(selectedToken.p1Top1)}</code> · Pass 3 switched to{" "}
-              <code>{formatTokenVisible(selectedToken.p3Top1)}</code>
+      {/* Alternatives Popover (portaled to body so transformed ancestors never trap position:fixed) */}
+      {interactive &&
+        selectedToken &&
+        popoverRect &&
+        selectedIdx !== null &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            className="token-surgery-popover"
+            style={{
+              left: Math.min(window.innerWidth - 324, Math.max(12, popoverRect.left)),
+              top: Math.min(window.innerHeight - 370, Math.max(12, popoverRect.bottom + 8)),
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="surgery-header">
+              <div className="surgery-title">
+                <GitBranch size={13} />
+                <span>Alternatives</span>
+              </div>
+              <div className="surgery-entropy">
+                <span>Uncertainty {selectedToken.entropy.toFixed(1)}b</span>
+                {selectedToken.klBits !== undefined && (
+                  <span style={{ color: "var(--sig-loop)", marginLeft: 6 }}>
+                    · Loop {selectedToken.klBits.toFixed(1)}b
+                  </span>
+                )}
+              </div>
             </div>
-          )}
 
-          <div className="surgery-subtitle">
-            Choose an alternative to branch from this point:
-          </div>
+            {selectedToken.top1Changed && selectedToken.p1Top1 && selectedToken.p3Top1 && (
+              <div className="surgery-loop-flip">
+                Pass 1 preferred <code>{formatTokenVisible(selectedToken.p1Top1)}</code> · Pass 3 switched to{" "}
+                <code>{formatTokenVisible(selectedToken.p3Top1)}</code>
+              </div>
+            )}
 
-          <div className="surgery-list">
-            {selectedToken.topK.map((opt) => {
-              const isChosen = opt.id === selectedToken.tokenId;
-              const pct = Math.max(0.1, opt.prob * 100);
-              return (
-                <button
-                  key={opt.id}
-                  className={`surgery-row ${isChosen ? "is-chosen" : ""}`}
-                  disabled={isGenerating}
-                  onClick={() => {
-                    onForkAtToken?.(node.id, selectedIdx, opt);
-                    setSelectedIdx(null);
-                  }}
-                >
-                  <div
-                    className="surgery-bar"
-                    style={{
-                      width: `${Math.min(100, pct)}%`,
-                      backgroundColor: isChosen
-                        ? "var(--accent-soft)"
-                        : "var(--focus-soft)",
+            <div className="surgery-subtitle">
+              Choose an alternative to branch from this point:
+            </div>
+
+            <div className="surgery-list">
+              {selectedToken.topK.map((opt) => {
+                const isChosen = opt.id === selectedToken.tokenId;
+                const pct = Math.max(0.1, opt.prob * 100);
+                return (
+                  <button
+                    key={opt.id}
+                    className={`surgery-row ${isChosen ? "is-chosen" : ""}`}
+                    disabled={isGenerating}
+                    onClick={() => {
+                      onForkAtToken?.(node.id, selectedIdx, opt);
+                      setSelectedIdx(null);
                     }}
-                  />
-                  <div className="surgery-row-content">
-                    <code className="surgery-token">
-                      {formatTokenVisible(opt.text)}
-                    </code>
-                    <span className="surgery-metrics">
-                      {isChosen && <span className="chosen-dot">●</span>}
-                      <span className="surgery-pct">
-                        {pct >= 1 ? `${pct.toFixed(1)}%` : `${pct.toFixed(2)}%`}
+                  >
+                    <div
+                      className="surgery-bar"
+                      style={{
+                        width: `${Math.min(100, pct)}%`,
+                        backgroundColor: isChosen
+                          ? "var(--accent-soft)"
+                          : "var(--focus-soft)",
+                      }}
+                    />
+                    <div className="surgery-row-content">
+                      <code className="surgery-token">
+                        {formatTokenVisible(opt.text)}
+                      </code>
+                      <span className="surgery-metrics">
+                        {isChosen && <span className="chosen-dot">●</span>}
+                        <span className="surgery-pct">
+                          {pct >= 1 ? `${pct.toFixed(1)}%` : `${pct.toFixed(2)}%`}
+                        </span>
+                        <ArrowRight size={11} className="surgery-fork-ico" />
                       </span>
-                      <ArrowRight size={11} className="surgery-fork-ico" />
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>,
+          document.body
+        )}
     </>
   );
 };

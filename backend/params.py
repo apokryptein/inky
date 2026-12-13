@@ -3,7 +3,79 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+import math
+import re
 from typing import Any
+
+
+_ABBREV_RE = re.compile(
+    r"(?:^|[\s(\"'“‘])(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|No|Capt|Lt|Gen|Col|Sgt|Rev|Hon|vs|etc|e\.g|i\.e|[A-Z])\.$"
+)
+_SENTENCE_END_RE = re.compile(r"[.!?][\"”’'\)\]]*$")
+
+
+def should_stop_pacing(
+    text: str,
+    token_count: int,
+    max_tokens: int,
+    stop_mode: str,
+    entropy_bits: float | None = None,
+    top_probs: list[float] | None = None,
+) -> str | None:
+    """Decide whether a branch should stop early for structural or Entropix pacing.
+
+    Returns finish reason ("natural" | "fork") or None to keep generating.
+    """
+    mode = (stop_mode or "exact").strip().lower()
+    if mode == "exact" or token_count <= 0:
+        return None
+
+    if mode == "natural":
+        min_para = max(14, int(max_tokens * 0.28))
+        min_sent = max(18, int(max_tokens * 0.58))
+
+        # Clean paragraph break once past minimum beat length
+        if token_count >= min_para and text.rstrip(" \t").endswith("\n\n"):
+            return "natural"
+
+        # Clean sentence ending once approaching target scale
+        if token_count >= min_sent:
+            stripped = text.rstrip(" \t")
+            if stripped and _SENTENCE_END_RE.search(stripped):
+                # Ignore ellipses (...), decimals (3.5), and common abbreviations (Dr., Mr., etc.)
+                core = stripped.rstrip("\"'”’)]")
+                if core.endswith(".."):
+                    return None
+                if _ABBREV_RE.search(core):
+                    return None
+                return "natural"
+        return None
+
+    if mode == "fork":
+        min_fork = max(14, int(max_tokens * 0.25))
+        if token_count < min_fork:
+            return None
+        # Paragraph break is also a natural fork point
+        if text.rstrip(" \t").endswith("\n\n"):
+            return "fork"
+        # Entropix-style crossroads: high entropy + real competition (or high varentropy)
+        if entropy_bits is not None and entropy_bits >= 3.35:
+            probs = [p for p in (top_probs or []) if p > 1e-6]
+            top1 = probs[0] if probs else 0.0
+            if top1 < 0.52:
+                # Require either substantial competition (top2 >= 0.14) or elevated varentropy
+                top2 = probs[1] if len(probs) > 1 else 0.0
+                if top2 >= 0.14:
+                    return "fork"
+                if probs:
+                    surps = [-math.log2(p) for p in probs]
+                    mean_s = sum(p * s for p, s in zip(probs, surps)) / max(1e-6, sum(probs))
+                    varentropy = sum(p * (s - mean_s) ** 2 for p, s in zip(probs, surps)) / max(1e-6, sum(probs))
+                    if varentropy >= 1.25:
+                        return "fork"
+        return None
+
+    return None
 
 
 @dataclass(frozen=True)
@@ -32,6 +104,7 @@ class SampleParams:
     num_passes: int = 3
     loop_alpha: float = 0.0
     stop_strings: list[str] = field(default_factory=list)
+    stop_mode: str = "natural"  # "natural" | "fork" | "exact"
     seed: int | None = None
     forced_first_token_id: int | None = None
     forced_first_token_text: str | None = None

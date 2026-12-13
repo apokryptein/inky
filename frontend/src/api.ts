@@ -211,6 +211,7 @@ export async function streamGenerate(
     prompt,
     n: options?.overrideN ?? sampler.n,
     maxTokens: sampler.maxTokens,
+    stopMode: sampler.stopMode ?? "natural",
     temperature: sampler.temperature,
     topP: sampler.topP,
     minP: sampler.minP,

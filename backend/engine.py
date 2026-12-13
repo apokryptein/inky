@@ -28,7 +28,7 @@ from mlx_lm.models.cache import (
     make_prompt_cache,
 )
 
-from params import BackendCapabilities, SampleParams
+from params import BackendCapabilities, SampleParams, should_stop_pacing
 
 MODEL_ID = "thinkingmachines/Inkling-2-Mini-Base"
 
@@ -773,9 +773,21 @@ class InklingLoomEngine:
                         elif stop_strings and any(s in branch_texts[b] for s in stop_strings):
                             branch_done[b] = True
                             branch_finish_reason[b] = "stop"
-                        elif step == max_tokens - 1:
-                            branch_done[b] = True
-                            branch_finish_reason[b] = "length"
+                        else:
+                            pacing_reason = should_stop_pacing(
+                                branch_texts[b],
+                                len(branch_tokens[b]),
+                                max_tokens,
+                                params.stop_mode,
+                                entropy_bits=stats["entropy"],
+                                top_probs=[o["prob"] for o in stats["top_k"]],
+                            )
+                            if pacing_reason is not None:
+                                branch_done[b] = True
+                                branch_finish_reason[b] = pacing_reason
+                            elif step == max_tokens - 1:
+                                branch_done[b] = True
+                                branch_finish_reason[b] = "length"
 
                         # Snapshot this branch's exact batched cache right when it stops early,
                         # while batched_cache still covers exactly prompt_ids + branch_tokens[b][:-1].

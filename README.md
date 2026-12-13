@@ -21,7 +21,7 @@ Instead of chatting back and forth with an assistant, you write a few lines, gen
 ## What You Can Do
 
 ### Write, branch, and backtrack effortlessly
-Press `⌘↵` anywhere to generate 4 parallel continuations. They appear side-by-side in the bottom **Branches** tray—mirroring the vertical **Map** on the left 1:1. Use `←` / `→` to scan branches, `↓` to step into one, and `↑` to climb back up without ever losing an earlier path.
+Press `⌘↵` anywhere to generate 4 parallel continuations. They appear side-by-side in the bottom **Branches** tray—mirroring the vertical **Map** on the left 1:1. Choose how each branch paces itself with **Stop**: **Natural** *(default — finishes cleanly on a sentence or paragraph boundary)*, **Fork** *(pauses early at genuine high-uncertainty crossroads)*, or **Exact** *(runs to your exact token budget)*. Use `←` / `→` to scan branches, `↓` to step into one, and `↑` to climb back up without ever losing an earlier path.
 
 ### Click any word to fork history
 Curious where the story would have gone if the model had picked a different word? Click any generated word to see the top runners-up with their probabilities and split off a new branch from that exact spot. Turn on **Odds** or **Loops** highlighting (or hold `⌥ Option` to peek) to spot surprising words or moments where 3× looping shifted the choice.
@@ -29,8 +29,8 @@ Curious where the story would have gone if the model had picked a different word
 ### Preview what's coming with Lookahead
 Open the **Lookahead** panel (`]`) to see the most likely next phrases before you generate. Hover any candidate to preview it directly inline in your draft—zero layout jumping—and click to branch from it.
 
-### Peek inside the loop (`Inspect`)
-Switch to **Inspect** (`I`) to explore a multi-step next-word **Probability Tree**, watch entropy drop across **Pass 1 → Pass 2 → Pass 3**, dial **Loop Strength** up or down, or run a live 4-lane **Compare Loop Passes** race (`1×` vs `2×` vs `3×` vs `4×`).
+### Peek inside the model (`Inspect`)
+Switch to **Inspect** (`I`) for a live, zero-latency next-word workbench: scrub **Temperature**, **Min-P**, **Passes (`1× / 2× / 3×`)**, and **Loop Strength** at 60fps to watch candidate words re-rank and cross the Min-P cutoff in real time, explore a collapsed **Paths Ahead** fork tree that skips trivial whitespace/filler steps, or run a live 4-lane **Compare Passes (`1×–4×`)** race.
 
 ![Inky Inspect view comparing the Probability Tree, Loop Passes 1 to 3, and 4-lane Compare Loop Passes](docs/screenshots/inspect-loops.png)
 
@@ -160,7 +160,7 @@ For anyone curious about how it's built:
 
 - **Backend (`backend/`)**: FastAPI + Server-Sent Events with a clean capability-driven engine seam (`params.py`, `server.py`). On Apple Silicon, `engine.py` runs native MLX on a dedicated GPU thread with true batched parallel sibling generation, an LRU prefix-shared KV & convolutional state cache, lossless raw token streaming, batched multi-token lookahead, and per-token Pass 1 → Pass 3 KL divergence & contrastive loop steering. On any other platform or model server, `engine_openai.py` speaks stdlib HTTP/SSE `/v1/completions` with zero native build dependencies.
 - **Frontend (`frontend/`)**: React 19 + TypeScript + Vite. Capability-driven progressive disclosure, resizable persistent splitters, `ResizeObserver`-driven adaptive SVG tree map, 40-step Undo/Redo history, optional subtle Web Audio tactile feedback, and semantic CSS theming across 6 design systems.
-- **Testing & CI**: Fast boundary tests in `backend/tests/` (`python -m unittest discover -s backend/tests -v`) verify static-file containment, tree CRUD, capability gating, SSE streaming, the OpenAI HTTP/SSE engine against a local mock server, and MLX batched prefix-cache invariants in ~2 seconds.
+- **Testing & CI**: Fast boundary tests in `backend/tests/` (`python -m unittest discover -s backend/tests -v`) verify static-file containment, tree CRUD, capability gating, `Natural`/`Fork`/`Exact` pacing, SSE streaming, the OpenAI HTTP/SSE engine against a local mock server, and MLX batched prefix-cache invariants in ~2 seconds. On the frontend, `cd frontend && npm run e2e` runs an 8-journey Playwright video & physics falsification suite across desktop, tablet, and touch-phone viewports; see [docs/CONFIDENCE_LEDGER.md](docs/CONFIDENCE_LEDGER.md) for what is verified vs. hardware-untested.
 
 ---
 
