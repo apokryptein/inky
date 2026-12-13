@@ -215,24 +215,26 @@ export function computeVerticalMapLayout(
   const BAR_W = compact ? 15 : 32;
   const COL_GAP = compact ? 9 : 26;
   const ROW_GAP = compact ? 14 : 26;
-  const MIN_H = compact ? 16 : 26;
-  const MAX_H = compact ? 68 : 156;
+  const MIN_H = compact ? 10 : 16;
+  const MAX_H = compact ? 280 : 560;
+  const PX_PER_TOKEN = compact ? 0.65 : 1.55;
 
   function barHeightFor(node: LoomNode): number {
     const count =
       node.tokens && node.tokens.length > 0
         ? node.tokens.length
-        : Math.max(3, Math.round((node.text || "").length / 4.2));
-    const scaled = MIN_H + Math.sqrt(count) * (compact ? 5.6 : 13.5);
+        : Math.max(2, Math.round((node.text || "").length / 4.2));
+    // Direct linear encoding: a 3x longer branch renders 3x taller (no sqrt/low-cap distortion)
+    const scaled = count * PX_PER_TOKEN;
     return Math.round(Math.max(MIN_H, Math.min(MAX_H, scaled)));
   }
 
-  function computeTicks(node: LoomNode) {
+  function computeTicks(node: LoomNode, barH: number) {
     if (!node.tokens || node.tokens.length === 0) {
-      // Give human-written turns quiet ink-rule ticks so they never look like empty 0t placeholders
+      // Quiet ink-rule ticks for human-written turns scaled linearly with bar height
       const trimmed = (node.text || "").trim();
       if (trimmed.length === 0) return [];
-      const count = Math.max(2, Math.min(compact ? 4 : 7, Math.ceil(trimmed.length / 45)));
+      const count = Math.max(2, Math.min(compact ? 10 : 22, Math.round(barH / (compact ? 10 : 14))));
       const out: { relY: number; color: string; strength: number }[] = [];
       for (let i = 0; i < count; i++) {
         out.push({
@@ -243,7 +245,7 @@ export function computeVerticalMapLayout(
       }
       return out;
     }
-    const maxSlots = compact ? 8 : 18;
+    const maxSlots = Math.max(4, Math.min(compact ? 22 : 48, Math.round(barH / (compact ? 6 : 8))));
     const step = Math.max(1, Math.floor(node.tokens.length / maxSlots));
     const hasLoopData = Boolean(node.meta?.loopDiffComputed);
     const ticks: { relY: number; color: string; strength: number }[] = [];
@@ -311,7 +313,7 @@ export function computeVerticalMapLayout(
       depth,
       node,
       hiddenChildrenCount,
-      ticks: computeTicks(node),
+      ticks: computeTicks(node, h),
     };
     layoutNodes.push(vnode);
     layoutMap.set(nodeId, vnode);

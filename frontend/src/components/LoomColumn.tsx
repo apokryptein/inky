@@ -440,11 +440,11 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
           title={
             useLoopSpark
               ? "Words changed by 3× looping — hover to locate, click to see alternatives"
-              : "Word uncertainty — hover to locate, click to see alternatives"
+              : "Chosen-word surprise (−log₂ odds) — taller bars mean lower-probability picks; click to see alternatives"
           }
         >
           <span className="pulse-label">
-            {useLoopSpark ? "Loop impact" : "Uncertainty"}
+            {useLoopSpark ? "Loop impact" : "Surprise"}
           </span>
           <div className="pulse-bars">
             {activeTokens.map((tok, i) => {
@@ -486,8 +486,8 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
             <span className="pulse-readout">
               <code>{formatTokenVisible(activeTokens[sparkHoverIdx].tokenStr)}</code>{" "}
               {useLoopSpark
-                ? `${(activeTokens[sparkHoverIdx].klBits ?? 0).toFixed(1)}b`
-                : `${(activeTokens[sparkHoverIdx].prob * 100).toFixed(0)}%`}
+                ? `${(activeTokens[sparkHoverIdx].klBits ?? 0).toFixed(1)}b shift`
+                : `${(activeTokens[sparkHoverIdx].prob * 100).toFixed(0)}% odds · ${activeTokens[sparkHoverIdx].entropy.toFixed(1)}b H`}
             </span>
           )}
         </div>

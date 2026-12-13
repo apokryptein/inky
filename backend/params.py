@@ -33,26 +33,29 @@ def should_pause_before_fork(
     """Entropix-style pre-commit crossroads check.
 
     Evaluated BEFORE committing the next token so the user's cursor lands right
-    in front of a genuine multi-way content choice rather than after it.
+    in front of a genuine, rare (~p96+) multi-way content choice rather than
+    piling up on a percentage floor.
     """
-    min_fork = max(16, int(max_tokens * 0.25))
+    # Fixed small floor regardless of max_tokens (raising Length to 280 raises the
+    # safety ceiling; it must NOT suppress real forks for the first 70 tokens).
+    min_fork = min(16, max(4, max_tokens // 4))
     if token_count < min_fork:
         return None
 
-    # Clean paragraph boundary is always a high-value structural fork
-    if text_so_far.rstrip(" \t").endswith("\n\n"):
-        return "fork"
-
-    if entropy_bits is None or entropy_bits < 4.0:
+    # Calibrated on 3,520 real Inkling-2-Mini-Base tokens (p95=6.16b, p98=7.11b):
+    # only pause at genuinely wide-open decision points, not ordinary content words.
+    if entropy_bits is None or entropy_bits < 6.4:
         return None
 
-    cands = [c for c in (top_candidates or []) if float(c.get("prob", 0.0)) > 1e-6]
-    if len(cands) < 2:
+    raw_cands = [c for c in (top_candidates or []) if float(c.get("prob", 0.0)) > 1e-6]
+    # Filter out bare-space / bare-newline tokenizer splits when evaluating word competition
+    word_cands = [c for c in raw_cands if str(c.get("text", "")).strip()]
+    if len(word_cands) < 2:
         return None
 
-    top1 = float(cands[0].get("prob", 0.0))
-    top2 = float(cands[1].get("prob", 0.0))
-    if top1 > 0.38 or top2 < 0.08:
+    top1 = float(word_cands[0].get("prob", 0.0))
+    top2 = float(word_cands[1].get("prob", 0.0))
+    if top1 > 0.28 or top2 < 0.05:
         return None
 
     # Avoid stopping mid-word: either text_so_far ends on whitespace/punctuation
@@ -60,13 +63,13 @@ def should_pause_before_fork(
     if text_so_far and text_so_far[-1].isalnum():
         boundary_ok = all(
             str(c.get("text", "")).startswith((" ", "\n", "\t", ".", ",", ";", ":", "?", "!", '"', "'", "—", "-"))
-            for c in cands[:2]
+            for c in raw_cands[:2]
         )
         if not boundary_ok:
             return None
 
     # Prefer substantive story crossroads over syntactic glue ("the" / "a" / ",")
-    top3_words = [str(c.get("text", "")).strip().lower() for c in cands[:3]]
+    top3_words = [str(c.get("text", "")).strip().lower() for c in word_cands[:3]]
     content_hits = sum(1 for w in top3_words if w not in _FORK_STOPWORDS and len(w) >= 2)
     if content_hits < 2:
         return None

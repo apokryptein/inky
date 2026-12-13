@@ -400,17 +400,31 @@ class TestSemanticAndEntropixPacing(unittest.TestCase):
         )
 
     def test_pre_commit_fork_stops_before_content_crossroads_only(self):
+        # Ordinary moderate-entropy prose (H=4.5) must NOT trigger early pile-ups
+        self.assertIsNone(
+            should_pause_before_fork(
+                "He leaned back, arms folded, the",
+                24,
+                280,
+                entropy_bits=4.5,
+                top_candidates=[
+                    {"text": " lantern", "prob": 0.24},
+                    {"text": " brass", "prob": 0.16},
+                    {"text": " candle", "prob": 0.11},
+                ],
+            )
+        )
         # Syntactic glue (" the" / " a" / " his") must NOT trigger a fork stop
         self.assertIsNone(
             should_pause_before_fork(
                 "He leaned back and watched",
                 24,
-                72,
-                entropy_bits=4.6,
+                280,
+                entropy_bits=6.9,
                 top_candidates=[
-                    {"text": " the", "prob": 0.28},
-                    {"text": " his", "prob": 0.19},
-                    {"text": " a", "prob": 0.14},
+                    {"text": " the", "prob": 0.22},
+                    {"text": " his", "prob": 0.15},
+                    {"text": " a", "prob": 0.11},
                 ],
             )
         )
@@ -419,26 +433,26 @@ class TestSemanticAndEntropixPacing(unittest.TestCase):
             should_pause_before_fork(
                 "The cellar door groaned like a creat",
                 24,
-                72,
-                entropy_bits=4.8,
+                280,
+                entropy_bits=6.9,
                 top_candidates=[
-                    {"text": "ure", "prob": 0.28},
-                    {"text": "ion", "prob": 0.22},
-                    {"text": "or", "prob": 0.15},
+                    {"text": "ure", "prob": 0.22},
+                    {"text": "ion", "prob": 0.16},
+                    {"text": "or", "prob": 0.12},
                 ],
             )
         )
-        # Substantive multi-way content crossroads DOES pause right before the choice
+        # High max_tokens (280) must NOT suppress a genuine crossroads at token 24!
         self.assertEqual(
             should_pause_before_fork(
-                "He leaned back, arms folded, the",
+                "Everyone's eyes were on ",
                 24,
-                72,
-                entropy_bits=5.2,
+                280,
+                entropy_bits=7.1,
                 top_candidates=[
-                    {"text": " lantern", "prob": 0.24},
-                    {"text": " brass", "prob": 0.16},
-                    {"text": " candle", "prob": 0.11},
+                    {"text": "Captain", "prob": 0.14},
+                    {"text": "Voss", "prob": 0.09},
+                    {"text": "Elena", "prob": 0.06},
                 ],
             ),
             "fork",

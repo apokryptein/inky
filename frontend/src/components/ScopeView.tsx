@@ -205,6 +205,7 @@ function computeLiveSpectrum(
       : entry.baseLp;
     return {
       ...entry,
+      steeredLp,
       scaled: steeredLp / temp,
     };
   });
@@ -212,20 +213,34 @@ function computeLiveSpectrum(
   const maxScaled = Math.max(...scored.map((s) => s.scaled));
   const exps = scored.map((s) => Math.exp(Math.max(-40, s.scaled - maxScaled)));
   const sumExp = exps.reduce((a, b) => a + b, 0) || 1;
-  const rawProbs = exps.map((e) => e / sumExp);
-  const maxP = Math.max(...rawProbs);
-  const minPThresh = minP > 0 ? maxP * minP : 0;
+  const maxExp = Math.max(...exps);
+  const minPThresh = minP > 0 ? maxExp * minP : 0;
 
-  // Apply Min-P pruning and renormalize kept weights so users see exact effective odds
-  const keptMask = rawProbs.map((p) => p >= minPThresh - 1e-9);
-  const keptSum = rawProbs.reduce((acc, p, i) => (keptMask[i] ? acc + p : acc), 0) || 1;
+  // Apply Min-P pruning consistently to both top-K candidates AND the unprobed long tail.
+  const keptMask = exps.map((e) => e >= minPThresh - 1e-12);
+  const keptSum = exps.reduce((acc, e, i) => (keptMask[i] ? acc + e : acc), 0) || 1;
 
-  const rows: LiveSpectrumRow[] = scored
+  // Estimate surviving long-tail mass under the same (temperature, minP) transform:
+  // If the weakest probed token is already cut by Min-P, the entire long tail is cut too (0%).
+  const minProbedExp = Math.min(...exps);
+  const minProbedRatio = Math.max(1e-4, Math.exp(Math.min(...scored.map((s) => s.steeredLp)) - Math.max(...scored.map((s) => s.steeredLp))));
+  let tailWeight = 0;
+  if (tailMass > 1e-4 && (minP <= 0 || minProbedExp >= minPThresh - 1e-12)) {
+    const baseTailRatio = tailMass / Math.max(1e-4, 1 - tailMass);
+    const tempScale = Math.pow(minProbedRatio, 1 / temp - 1);
+    tailWeight = Math.min(sumExp * 9, baseTailRatio * sumExp * Math.min(12, tempScale));
+  }
+
+  // Single unified denominator so displayed rows + "Other words" ALWAYS sum to exact 100.0%!
+  const totalDenom = keptSum + tailWeight || 1;
+  const effectiveTail = tailWeight / totalDenom;
+
+  const allRows: LiveSpectrumRow[] = scored
     .map((s, i) => ({
       id: s.id,
       text: s.text,
       rawProb: s.rawProb,
-      steeredProb: keptMask[i] ? rawProbs[i] / keptSum : rawProbs[i],
+      steeredProb: keptMask[i] ? exps[i] / totalDenom : exps[i] / (sumExp + tailWeight),
       p1Prob: s.p1Prob,
       pruned: !keptMask[i],
     }))
@@ -234,17 +249,27 @@ function computeLiveSpectrum(
       return b.steeredProb - a.steeredProb;
     });
 
-  // Compute live entropy of kept distribution
+  const shownRows = allRows.slice(0, 8);
+  const hiddenKeptMass = allRows
+    .slice(8)
+    .reduce((acc, r) => (r.pruned ? acc : acc + r.steeredProb), 0);
+  const otherMass = Math.max(0, effectiveTail + hiddenKeptMass);
+
+  // Compute live entropy of kept distribution (including surviving tail contribution)
   let liveEntropy = 0;
   let keptCount = 0;
-  for (const r of rows) {
+  for (const r of allRows) {
     if (!r.pruned && r.steeredProb > 1e-9) {
       keptCount++;
       liveEntropy -= r.steeredProb * Math.log2(r.steeredProb);
     }
   }
+  if (effectiveTail > 1e-4) {
+    // Lower-bound entropy contribution from the unprobed tail
+    liveEntropy -= effectiveTail * Math.log2(Math.max(1e-6, effectiveTail / 32));
+  }
 
-  return { rows: rows.slice(0, 8), entropy: liveEntropy || entropy, keptCount, tailMass };
+  return { rows: shownRows, entropy: liveEntropy || entropy, keptCount, tailMass: otherMass };
 }
 
 export const ScopeView: React.FC<ScopeViewProps> = ({
@@ -539,12 +564,12 @@ export const ScopeView: React.FC<ScopeViewProps> = ({
                   </button>
                 );
               })}
-              {liveSpectrum.tailMass > 0.03 && (
+              {liveSpectrum.tailMass > 0.005 && (
                 <div
                   className="eq-tail-note"
-                  title="Probability mass spread across all words outside the top-32 probe"
+                  title="Remaining effective probability mass across all other surviving words (rows + other = 100%)"
                 >
-                  <span>Other words (long tail)</span>
+                  <span>Other surviving words</span>
                   <span>{(liveSpectrum.tailMass * 100).toFixed(1)}%</span>
                 </div>
               )}
