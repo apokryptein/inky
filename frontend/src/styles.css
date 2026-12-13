@@ -937,7 +937,8 @@ button {
   cursor: grab;
 }
 
-.vmap-shell.is-dragging .vmap-viewport {
+.vmap-shell.is-dragging .vmap-viewport,
+.vmap-shell.is-dragging .vmap-bar-group {
   cursor: grabbing;
 }
 
@@ -4841,10 +4842,6 @@ input[type="range"] {
   font-size: 10.5px;
   color: var(--text-dim);
   border-top: 1px dashed var(--border);
-}
-
-.vmap-zoom-label {
-  user-select: none;
 }
 
 /* Keep UI chrome unselectable so slider drags & rapid clicks never highlight the whole app */

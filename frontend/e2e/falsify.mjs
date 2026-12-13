@@ -30,9 +30,14 @@ const OUT_DIR =
   outIdx >= 0 && args[outIdx + 1]
     ? path.resolve(args[outIdx + 1])
     : path.join(__dirname, "out");
+const onlyIdx = args.indexOf("--only");
+const ONLY = onlyIdx >= 0 && args[onlyIdx + 1] ? args[onlyIdx + 1].toLowerCase() : null;
+const RECORD_VIDEO = args.includes("--video") || (!ONLY && !args.includes("--no-video"));
+const SNAP = args.includes("--snap");
 const ALLOW_FAIL = args.includes("--allow-fail");
 const PORT = 4174;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
+const shouldRun = (area) => !ONLY || ONLY.split(",").includes(area);
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
@@ -598,9 +603,11 @@ async function main() {
     // =========================================================================
     // DESKTOP 1280x800 (MLX Looped, 60-node stress tree) — Journeys 1,2,3,5,6,7,8
     // =========================================================================
+    const runDesktop = shouldRun("write") || shouldRun("map") || shouldRun("inspect") || shouldRun("scale");
+    if (runDesktop) {
     const deskCtx = await browser.newContext({
       viewport: { width: 1280, height: 800 },
-      recordVideo: { dir: OUT_DIR, size: { width: 1280, height: 800 } },
+      ...(RECORD_VIDEO ? { recordVideo: { dir: OUT_DIR, size: { width: 1280, height: 800 } } } : {}),
     });
     const deskPage = await deskCtx.newPage();
     const deskErrors = [];
@@ -612,6 +619,7 @@ async function main() {
     await deskPage.goto(BASE_URL, { waitUntil: "networkidle" });
     await deskPage.waitForSelector(".loom-spine");
 
+    if (shouldRun("write")) {
     // --- Journey 2: Core Writing, Multiline Add, Stream, Undo/Redo ---
     await deskPage.locator("button", { hasText: "Add text" }).click();
     const appendArea = deskPage.locator(".inline-textarea");
@@ -675,8 +683,49 @@ async function main() {
       `ghostVisible=${ghostVisible}, dockDeltaY=${dockDelta.toFixed(1)}px`
     );
     await deskPage.keyboard.press("]");
+    } // end shouldRun("write")
 
-    // --- Journey 5: Full Map Camera Stability, Trackpad Pan vs Pinch-Zoom & Hit-Pads ---
+    if (shouldRun("map")) {
+    // --- Journey 5a: Sidebar Map (176px) must be pannable & zoomable with ZERO 250px cliff! ---
+    const sideVp = await deskPage.locator(".vmap-shell.is-compact .vmap-viewport").boundingBox();
+    const sideBefore = parseTransform(
+      await deskPage.locator(".vmap-shell.is-compact .vmap-world").evaluate((el) => getComputedStyle(el).transform)
+    );
+    if (SNAP && sideVp) {
+      await deskPage.screenshot({ path: path.join(OUT_DIR, "map-sidebar-176.png") });
+    }
+    let sidePanMoved = 0;
+    let sideZoomRatio = 1;
+    if (sideVp && sideBefore) {
+      await deskPage.mouse.move(sideVp.x + sideVp.width * 0.5, sideVp.y + sideVp.height * 0.5);
+      await deskPage.mouse.down();
+      await deskPage.mouse.move(sideVp.x + sideVp.width * 0.5 + 32, sideVp.y + sideVp.height * 0.5 + 48, { steps: 6 });
+      await deskPage.mouse.up();
+      const sideAfterPan = parseTransform(
+        await deskPage.locator(".vmap-shell.is-compact .vmap-world").evaluate((el) => getComputedStyle(el).transform)
+      );
+      sidePanMoved = sideAfterPan ? Math.hypot(sideAfterPan.tx - sideBefore.tx, sideAfterPan.ty - sideBefore.ty) : 0;
+
+      await deskPage.evaluate(({ cx, cy }) => {
+        const vp = document.querySelector(".vmap-shell.is-compact .vmap-viewport");
+        vp?.dispatchEvent(
+          new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: cx, clientY: cy, deltaY: -100, ctrlKey: true })
+        );
+      }, { cx: sideVp.x + sideVp.width * 0.5, cy: sideVp.y + sideVp.height * 0.5 });
+      await deskPage.waitForTimeout(30);
+      const sideAfterZoom = parseTransform(
+        await deskPage.locator(".vmap-shell.is-compact .vmap-world").evaluate((el) => getComputedStyle(el).transform)
+      );
+      sideZoomRatio = sideAfterZoom && sideAfterPan ? sideAfterZoom.scale / sideAfterPan.scale : 1;
+    }
+    record(
+      "J5-Map",
+      "sidebar-map-always-pannable-and-zoomable",
+      sidePanMoved > 25 && sideZoomRatio > 1.05,
+      `sideW=${Math.round(sideVp?.width ?? 0)}px, panMoved=${sidePanMoved.toFixed(1)}px, zoomRatio=${sideZoomRatio.toFixed(2)}x`
+    );
+
+    // --- Journey 5b: Full Map Camera Stability, Trackpad Pan vs Pinch-Zoom & Drag-on-Node ---
     await deskPage.keyboard.press("m");
     await deskPage.waitForSelector(".vmap-shell.is-full .vmap-world");
     await deskPage.waitForTimeout(300);
@@ -827,6 +876,109 @@ async function main() {
       `zoomBtn=${beforeBtnZoom.scale.toFixed(2)}->${afterBtnZoom.scale.toFixed(2)}, fitBtn=${afterBtnFit.scale.toFixed(2)}`
     );
 
+    // Fast smooth trackpad vertical scroll (deltaMode=0, deltaY=64) must PAN cleanly, NOT flip into zoom!
+    const beforeTrackpad = parseTransform(
+      await deskPage.locator(".vmap-world").evaluate((el) => getComputedStyle(el).transform)
+    );
+    await deskPage.evaluate(({ cx, cy }) => {
+      const vp = document.querySelector(".vmap-viewport");
+      vp?.dispatchEvent(
+        new WheelEvent("wheel", {
+          bubbles: true,
+          cancelable: true,
+          clientX: cx,
+          clientY: cy,
+          deltaX: 0,
+          deltaY: 64,
+          deltaMode: 0,
+          ctrlKey: false,
+          metaKey: false,
+        })
+      );
+    }, { cx: mx, cy: my });
+    await deskPage.waitForTimeout(30);
+    const afterTrackpad = parseTransform(
+      await deskPage.locator(".vmap-world").evaluate((el) => getComputedStyle(el).transform)
+    );
+    const trackpadScaleDrift = Math.abs(afterTrackpad.scale - beforeTrackpad.scale);
+    const trackpadPanY = Math.abs(afterTrackpad.ty - beforeTrackpad.ty);
+    record(
+      "J5-Map",
+      "fast-trackpad-vertical-scroll-pans-not-zooms",
+      trackpadScaleDrift < 0.001 && trackpadPanY > 40,
+      `scaleDrift=${trackpadScaleDrift.toFixed(3)}, panY=${trackpadPanY.toFixed(1)}px`
+    );
+
+    // Zoom in deep (> 1.6x), drag directly ON TOP OF a node bar, and verify:
+    // 1) Canvas pans cleanly without selecting/switching the node
+    // 2) No unreadable micro-text slivers (< 7px) cluttering zoomed-in bars
+    for (let z = 0; z < 3; z++) {
+      await deskPage.evaluate(({ cx, cy }) => {
+        const vp = document.querySelector(".vmap-viewport");
+        vp?.dispatchEvent(
+          new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: cx, clientY: cy, deltaY: -80, ctrlKey: true })
+        );
+      }, { cx: mx, cy: my });
+    }
+    await deskPage.waitForTimeout(40);
+    if (SNAP) {
+      await deskPage.screenshot({ path: path.join(OUT_DIR, "map-zoomed.png") });
+    }
+    const zoomedNodeProbe = await deskPage.evaluate((vp) => {
+      const world = document.querySelector(".vmap-world");
+      const m = getComputedStyle(world).transform.match(/matrix\(([^)]+)\)/);
+      const scale = m ? Number(m[1].split(",")[0]) : 1;
+      const microTexts = Array.from(document.querySelectorAll(".vmap-zoom-label text")).length;
+      const activeBefore = document.querySelector("[data-bar-node='true'][data-active='true']")?.getAttribute("data-node-id") ?? "";
+      const nodes = Array.from(document.querySelectorAll("[data-bar-node='true']"));
+      // Prefer a NON-active visible node so any accidental click would definitely flip data-active!
+      for (const n of nodes) {
+        if (n.getAttribute("data-active") === "true") continue;
+        const bar = n.querySelector("rect:not(.vmap-hit-pad):not([fill='none'])");
+        if (!bar) continue;
+        const r = bar.getBoundingClientRect();
+        if (r.width >= 20 && r.height >= 20 && r.left > vp.x + 20 && r.right < vp.x + vp.width - 20 && r.top > vp.y + 20 && r.bottom < vp.y + vp.height - 20) {
+          return { scale, microTexts, activeBefore, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+        }
+      }
+      return { scale, microTexts, activeBefore, cx: null, cy: null };
+    }, vpBox);
+
+    let dragOnNodeMoved = 0;
+    let dragOnNodeSwitched = false;
+    if (zoomedNodeProbe.cx !== null) {
+      const beforeNodeDrag = parseTransform(
+        await deskPage.locator(".vmap-world").evaluate((el) => getComputedStyle(el).transform)
+      );
+      await deskPage.mouse.move(zoomedNodeProbe.cx, zoomedNodeProbe.cy);
+      await deskPage.mouse.down();
+      await deskPage.mouse.move(zoomedNodeProbe.cx + 90, zoomedNodeProbe.cy - 50, { steps: 8 });
+      await deskPage.mouse.up();
+      await deskPage.waitForTimeout(40);
+      const afterNodeDrag = parseTransform(
+        await deskPage.locator(".vmap-world").evaluate((el) => getComputedStyle(el).transform)
+      );
+      const activeAfter = await deskPage.evaluate(
+        () => document.querySelector("[data-bar-node='true'][data-active='true']")?.getAttribute("data-node-id") ?? ""
+      );
+      dragOnNodeMoved = Math.hypot(afterNodeDrag.tx - beforeNodeDrag.tx, afterNodeDrag.ty - beforeNodeDrag.ty);
+      dragOnNodeSwitched = activeAfter !== zoomedNodeProbe.activeBefore;
+    }
+    record(
+      "J5-Map",
+      "zoomed-in-drag-on-node-pans-without-selecting",
+      zoomedNodeProbe.cx !== null && dragOnNodeMoved > 60 && !dragOnNodeSwitched,
+      `scale=${zoomedNodeProbe.scale.toFixed(2)}, panMoved=${dragOnNodeMoved.toFixed(1)}px, accidentalSelect=${dragOnNodeSwitched}`
+    );
+    record(
+      "J5-Map",
+      "zoomed-in-bars-clean-no-micro-text-clutter",
+      zoomedNodeProbe.microTexts === 0,
+      `scale=${zoomedNodeProbe.scale.toFixed(2)}, microTextLabels=${zoomedNodeProbe.microTexts}`
+    );
+    } // end shouldRun("map")
+
+    if (shouldRun("scale")) {
     // --- Journey 8: Stress Tree Search (`/` without stray slash) ---
     await deskPage.keyboard.press("/");
     await deskPage.waitForSelector(".palette-input");
@@ -841,7 +993,9 @@ async function main() {
       initialSearchVal === "" && vossHits >= 1,
       `initialVal=${JSON.stringify(initialSearchVal)}, vossHits=${vossHits}`
     );
+    } // end shouldRun("scale")
 
+    if (shouldRun("inspect")) {
     // --- Journey 7: Inspect Live 60fps EQ + Smart Fork Tree ---
     await deskPage.keyboard.press("i");
     await deskPage.waitForSelector(".scope-shell");
@@ -908,19 +1062,22 @@ async function main() {
       liveTempEq = r1 !== r2 && extraProbeCalls === 0;
     }
     record("J7-Inspect", "live-60fps-temperature-eq-zero-network", liveTempEq, `extraProbe=${extraProbeCalls}`);
+    } // end shouldRun("inspect")
     record("J8-Scale", "desktop-zero-console-or-page-errors", deskErrors.length === 0, `errors=${deskErrors.length}`);
 
-    const deskVideo = await deskPage.video()?.path();
+    const deskVideo = RECORD_VIDEO ? await deskPage.video()?.path() : null;
     await deskCtx.close();
     if (deskVideo && fs.existsSync(deskVideo)) {
       const dst = path.join(OUT_DIR, "desktop-journeys.webm");
       fs.renameSync(deskVideo, dst);
       makeFilmstrip(dst, path.join(OUT_DIR, "desktop-journeys-filmstrip.png"));
     }
+    } // end runDesktop
 
     // =========================================================================
     // HTTP STANDARD (loopControl=false) + TABLET 820x900 — Journey 1 & 7
     // =========================================================================
+    if (shouldRun("http")) {
     const httpCtx = await browser.newContext({ viewport: { width: 820, height: 900 } });
     const httpPage = await httpCtx.newPage();
     const httpErrors = [];
@@ -941,15 +1098,17 @@ async function main() {
       `hasLoopRace=${hasLoopRaceBtn}, badApi=${httpApi.badApiCalls.length}, hasTempDial=${hasTempDialHttp}`
     );
     await httpCtx.close();
+    } // end shouldRun("http")
 
     // =========================================================================
     // TOUCH PHONE 390x780 — Journeys 4, 5, 6, 7, 8 (1:1 Swipe, Mobile Map, Inspect Tabs)
     // =========================================================================
+    if (shouldRun("mobile")) {
     const mobCtx = await browser.newContext({
       viewport: { width: 390, height: 780 },
       hasTouch: true,
       isMobile: true,
-      recordVideo: { dir: OUT_DIR, size: { width: 390, height: 780 } },
+      ...(RECORD_VIDEO ? { recordVideo: { dir: OUT_DIR, size: { width: 390, height: 780 } } } : {}),
     });
     const mobPage = await mobCtx.newPage();
     const mobErrors = [];
@@ -1111,13 +1270,14 @@ async function main() {
     record("J8-Mobile", "mobile-touch-targets-adequate", tinyTargets.length === 0, `tiny=${JSON.stringify(tinyTargets)}`);
     record("J8-Mobile", "mobile-zero-console-or-page-errors", mobErrors.length === 0, `errors=${mobErrors.length}`);
 
-    const mobVideo = await mobPage.video()?.path();
+    const mobVideo = RECORD_VIDEO ? await mobPage.video()?.path() : null;
     await mobCtx.close();
     if (mobVideo && fs.existsSync(mobVideo)) {
       const dst = path.join(OUT_DIR, "mobile-journeys.webm");
       fs.renameSync(mobVideo, dst);
       makeFilmstrip(dst, path.join(OUT_DIR, "mobile-journeys-filmstrip.png"));
     }
+    } // end shouldRun("mobile")
 
     const summary = {
       timestamp: new Date().toISOString(),

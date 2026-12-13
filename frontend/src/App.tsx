@@ -1732,7 +1732,7 @@ export default function App() {
                   syncedHoverId={hoveredNodeId}
                   onHoverNode={setHoveredNodeId}
                   compact={true}
-                  panelWidth={isCompactLayout ? Math.min(mapWidth, 200) : mapWidth}
+                  panelWidth={Math.min(mapWidth, Math.max(150, Math.round(viewportW * 0.42)))}
                   onSelectNode={(nid) => {
                     synthAudio.playTimeStep("down");
                     handleSelectNode(nid);
@@ -1742,14 +1742,12 @@ export default function App() {
                   }
                   onExpandFullMap={() => switchMode("map")}
                 />
-                {!isCompactLayout && (
-                  <div
-                    className="panel-resizer"
-                    onMouseDown={startResizeMap}
-                    onDoubleClick={() => setMapWidth(176)}
-                    title="Drag to resize Map · double-click to reset"
-                  />
-                )}
+                <div
+                  className="panel-resizer"
+                  onMouseDown={startResizeMap}
+                  onDoubleClick={() => setMapWidth(176)}
+                  title="Drag to resize Map · double-click to reset"
+                />
               </>
             )}
 

@@ -201,7 +201,6 @@ export function computeVerticalMapLayout(
   activePathSet: Set<string>,
   options: {
     hoistRootId?: string | null;
-    compact?: boolean;
     lens?: LensMode;
   } = {}
 ): {
@@ -210,17 +209,16 @@ export function computeVerticalMapLayout(
   width: number;
   height: number;
 } {
-  const compact = Boolean(options.compact);
   const lens = options.lens ?? "surprise";
   const rootId =
     options.hoistRootId && tree.nodes[options.hoistRootId]
       ? options.hoistRootId
       : tree.rootId;
 
-  const BAR_W = compact ? 15 : 32;
-  const COL_GAP = compact ? 9 : 26;
-  const ROW_GAP = compact ? 14 : 26;
-  const MIN_H = compact ? 11 : 20;
+  const BAR_W = 32;
+  const COL_GAP = 26;
+  const ROW_GAP = 26;
+  const MIN_H = 20;
 
   function tokenCountOf(node: LoomNode): number {
     return node.tokens && node.tokens.length > 0
@@ -246,14 +244,10 @@ export function computeVerticalMapLayout(
       ? branchCounts[Math.floor(branchCounts.length / 2)]
       : 60;
 
-  const PX_PER_TOKEN = compact
-    ? Math.max(0.3, Math.min(0.75, 72 / Math.max(40, p75Count)))
-    : Math.max(0.65, Math.min(1.55, 195 / Math.max(40, p75Count)));
+  const PX_PER_TOKEN = Math.max(0.65, Math.min(1.55, 195 / Math.max(40, p75Count)));
 
   // Fold threshold: only fold genuine extreme outliers (> 8x median branch or > 480px)
-  const FOLD_MAX_H = compact
-    ? Math.max(120, Math.min(240, Math.round(medCount * 5.5 * PX_PER_TOKEN)))
-    : Math.max(220, Math.min(480, Math.round(medCount * 6.0 * PX_PER_TOKEN)));
+  const FOLD_MAX_H = Math.max(220, Math.min(480, Math.round(medCount * 6.0 * PX_PER_TOKEN)));
 
   function barGeometryFor(node: LoomNode): { h: number; tokenCount: number; folded: boolean } {
     const tokenCount = tokenCountOf(node);
@@ -269,7 +263,7 @@ export function computeVerticalMapLayout(
       // Quiet ink-rule ticks for human-written turns scaled linearly with bar height
       const trimmed = (node.text || "").trim();
       if (trimmed.length === 0) return [];
-      const count = Math.max(2, Math.min(compact ? 10 : 22, Math.round(barH / (compact ? 10 : 14))));
+      const count = Math.max(2, Math.min(22, Math.round(barH / 14)));
       const out: { relY: number; color: string; strength: number }[] = [];
       for (let i = 0; i < count; i++) {
         out.push({
@@ -280,7 +274,7 @@ export function computeVerticalMapLayout(
       }
       return out;
     }
-    const maxSlots = Math.max(4, Math.min(compact ? 22 : 48, Math.round(barH / (compact ? 6 : 8))));
+    const maxSlots = Math.max(4, Math.min(48, Math.round(barH / 8)));
     const step = Math.max(1, Math.floor(node.tokens.length / maxSlots));
     const hasLoopData = Boolean(node.meta?.loopDiffComputed);
     const ticks: { relY: number; color: string; strength: number }[] = [];
@@ -388,7 +382,7 @@ export function computeVerticalMapLayout(
   return {
     nodes: layoutNodes,
     edges,
-    width: Math.max(compact ? 96 : 360, maxX + (compact ? 24 : 80)),
-    height: Math.max(compact ? 240 : 320, maxY + (compact ? 40 : 90)),
+    width: Math.max(360, maxX + 80),
+    height: Math.max(320, maxY + 90),
   };
 }

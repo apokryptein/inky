@@ -221,9 +221,16 @@ try {
     if (tree.id === "t3_wide") {
       const vp = await page.locator(".vmap-viewport").boundingBox();
       await page.mouse.move(vp.x + vp.width / 2, vp.y + vp.height / 2);
-      for (let k = 0; k < 5; k++) { await page.mouse.wheel(0, -140); await page.waitForTimeout(20); }
-      const zOverlap = await page.evaluate(() => {
-        const rs = Array.from(document.querySelectorAll(".vmap-zoom-label")).map((el) => el.getBoundingClientRect());
+      for (let k = 0; k < 4; k++) {
+        await page.evaluate(({ cx, cy }) => {
+          document.querySelector(".vmap-viewport")?.dispatchEvent(
+            new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: cx, clientY: cy, deltaY: -80, ctrlKey: true })
+          );
+        }, { cx: vp.x + vp.width / 2, cy: vp.y + vp.height / 2 });
+        await page.waitForTimeout(20);
+      }
+      const zBars = await page.evaluate(() => {
+        const rs = Array.from(document.querySelectorAll("[data-bar-node='true'] rect:not(.vmap-hit-pad):not([fill='none'])")).map((el) => el.getBoundingClientRect());
         let ov = 0;
         for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
           const a = rs[i], b = rs[j];
@@ -231,8 +238,8 @@ try {
         }
         return { count: rs.length, ov };
       });
-      console.log(`  t3 zoomed labels=${zOverlap.count}, overlaps=${zOverlap.ov}`);
-      if (zOverlap.ov > 0) counterexamples.push({ property: "P5-Map-LabelOverlap", finding: `${zOverlap.ov} colliding zoomed labels` });
+      console.log(`  t3 zoomed bars=${zBars.count}, overlaps=${zBars.ov}`);
+      if (zBars.ov > 0) counterexamples.push({ property: "P5-Map-BarOverlap", finding: `${zBars.ov} colliding zoomed bars` });
     }
     await ctx.close();
   }
