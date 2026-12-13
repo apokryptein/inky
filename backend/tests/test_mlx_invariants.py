@@ -197,6 +197,88 @@ class TestMlxInvariants(unittest.TestCase):
         self.assertAlmostEqual(p3_top0["p1Logprob"], float(lps[1][2].item()), places=4)
         self.assertGreaterEqual(res["passes"][2]["tailMass"], 0.0)
 
+    def test_batched_fork_mode_pre_commit_succeeds_and_preserves_cache(self):
+        """Regression test: batched pre-commit Fork early stop must not crash and must preserve exact cache keys."""
+        class FakeTokenizer:
+            eos_token_id = 2
+            _words = {
+                4: " lantern",
+                5: " brass",
+                6: " compass",
+                7: " mirror",
+                8: " ledger",
+                9: " shadow",
+            }
+
+            def encode(self, text: str, add_special_tokens: bool = False):
+                return [10, 11]
+
+            def decode(self, ids: list[int]):
+                return "".join(self._words.get(i, f" w{i}") for i in ids)
+
+        class FakeModel:
+            class args:
+                class text:
+                    loop_config = {"num_passes": 3}
+
+            def __call__(self, x, cache):
+                arr = x.tolist()
+                batch_size = len(arr)
+                if isinstance(cache[0], _FakeBatchCache):
+                    for bi in range(batch_size):
+                        cache[0].slot_tokens[bi].extend(arr[bi])
+                else:
+                    cache[0].tokens.extend(arr[0])
+
+                vocab = 16
+                rows = []
+                for bi in range(batch_size):
+                    n_tok = len(cache[0].slot_tokens[bi]) if isinstance(cache[0], _FakeBatchCache) else len(cache[0].tokens)
+                    if bi == 0 and n_tok >= 13:
+                        # High-entropy competing content crossroads on branch 0!
+                        row = [-8.0] * vocab
+                        for tid in (4, 5, 6, 7, 8, 9):
+                            row[tid] = 0.0
+                    else:
+                        row = [-10.0] * vocab
+                        row[5] = 10.0
+                    rows.append(row)
+                return mx.array(rows, dtype=mx.float32)[:, None, :]
+
+        e = eng_mod.InklingLoomEngine()
+        e.status = "ready"
+        e.model = FakeModel()
+        e.tokenizer = FakeTokenizer()
+        e.bos_token_id = 1
+        e.has_loop_control = True
+
+        init_rows = [-10.0] * 16
+        init_rows[4] = 10.0
+        init_lp = mx.array(init_rows, dtype=mx.float32)
+        init_lp = init_lp - mx.logsumexp(init_lp)
+        parent_cache = [_FakeSingleCache([1, 10, 11])]
+
+        with (
+            mock.patch.object(e, "_eval_last_token_logits", return_value=(init_lp, parent_cache, 0, 1.0)),
+            mock.patch.object(eng_mod.mx, "eval", return_value=None),
+            mock.patch.object(eng_mod.mx, "clear_cache", return_value=None),
+        ):
+            params = eng_mod.SampleParams(n=2, max_tokens=20, temperature=0.0, stop_mode="fork")
+            events = list(e.generate_branches_stream("hi", params, threading.Event()))
+
+        errors = [ev for ev in events if ev.get("type") == "error"]
+        self.assertEqual(errors, [], f"Unexpected error events in batched fork mode: {errors}")
+        fork_items = [
+            it
+            for ev in events
+            if ev.get("type") == "step"
+            for it in ev.get("items", [])
+            if it.get("finishReason") == "fork"
+        ]
+        self.assertGreaterEqual(len(fork_items), 1, "Expected branch 0 to finish with finishReason='fork'")
+        for (_, key_tokens), cached_list in e.prefix_cache._store.items():
+            self.assertEqual(tuple(cached_list[0].tokens), key_tokens)
+
 
 if __name__ == "__main__":
     unittest.main()

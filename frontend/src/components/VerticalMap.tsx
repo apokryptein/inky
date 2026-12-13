@@ -307,7 +307,7 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
   const handlePointerDown = (e: React.PointerEvent) => {
     if (!allowPanZoom) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    if ((e.target as HTMLElement).closest("[data-bar-node]")) return;
+    if ((e.target as HTMLElement).closest("[data-bar-node], .tree-controls, button")) return;
 
     if (animateTimerRef.current) window.clearTimeout(animateTimerRef.current);
     setAnimateCamera(false);

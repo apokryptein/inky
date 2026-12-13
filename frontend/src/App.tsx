@@ -107,6 +107,7 @@ export default function App() {
   const [newLoomTitle, setNewLoomTitle] = useState("");
   const [renamingTreeId, setRenamingTreeId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
+  const [confirmDeleteTreeId, setConfirmDeleteTreeId] = useState<string | null>(null);
   const [serverOffline, setServerOffline] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
@@ -2033,27 +2034,53 @@ export default function App() {
                     </div>
                     <div className="drawer-item-preview">{t.preview || "(empty root)"}</div>
                     <div className="drawer-item-actions">
-                      <button
-                        className="drawer-action-btn"
-                        title="Rename document"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setRenamingTreeId(t.id);
-                          setRenameDraft(t.title);
-                        }}
-                      >
-                        <Pencil size={11} />
-                      </button>
-                      <button
-                        className="drawer-action-btn danger"
-                        title="Delete document"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteTree(t.id);
-                        }}
-                      >
-                        <Trash2 size={12} />
-                      </button>
+                      {confirmDeleteTreeId === t.id ? (
+                        <span
+                          className="drawer-confirm-delete"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            className="drawer-confirm-btn"
+                            onClick={() => {
+                              setConfirmDeleteTreeId(null);
+                              handleDeleteTree(t.id);
+                            }}
+                          >
+                            Delete
+                          </button>
+                          <button
+                            className="drawer-cancel-btn"
+                            onClick={() => setConfirmDeleteTreeId(null)}
+                          >
+                            Cancel
+                          </button>
+                        </span>
+                      ) : (
+                        <>
+                          <button
+                            className="drawer-action-btn"
+                            title="Rename document"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConfirmDeleteTreeId(null);
+                              setRenamingTreeId(t.id);
+                              setRenameDraft(t.title);
+                            }}
+                          >
+                            <Pencil size={11} />
+                          </button>
+                          <button
+                            className="drawer-action-btn danger"
+                            title="Delete document"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConfirmDeleteTreeId(t.id);
+                            }}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 );

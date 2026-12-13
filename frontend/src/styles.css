@@ -4829,3 +4829,47 @@ input[type="range"] {
 .vmap-zoom-label {
   user-select: none;
 }
+
+/* Keep UI chrome unselectable so slider drags & rapid clicks never highlight the whole app */
+.topbar,
+.sampler-bar,
+.loom-whisper-bar,
+.takes-header,
+.tree-controls,
+.mobile-nav-bar,
+.scope-card-head,
+.eq-controls,
+.drawer-head,
+.drawer-item {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.drawer-confirm-delete {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.drawer-confirm-btn {
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--sig-low);
+  background: var(--sig-low);
+  color: #fff;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.drawer-cancel-btn {
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  cursor: pointer;
+}

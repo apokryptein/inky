@@ -806,6 +806,27 @@ async function main() {
     const hasHitPad = (await deskPage.locator("[data-bar-node='true'] .vmap-hit-pad").count()) > 0;
     record("J5-Map", "generous-invisible-hit-pads-on-map-bars", hasHitPad, `hitPads=${await deskPage.locator(".vmap-hit-pad").count()}`);
 
+    // Verify floating Map toolbar buttons (+ / Fit) respond to real clicks (not stolen by viewport pointer capture!)
+    const beforeBtnZoom = parseTransform(
+      await deskPage.locator(".vmap-world").evaluate((el) => getComputedStyle(el).transform)
+    );
+    await deskPage.locator(".tree-controls button").first().click();
+    await deskPage.waitForTimeout(260);
+    const afterBtnZoom = parseTransform(
+      await deskPage.locator(".vmap-world").evaluate((el) => getComputedStyle(el).transform)
+    );
+    await deskPage.locator(".tree-controls button").last().click();
+    await deskPage.waitForTimeout(260);
+    const afterBtnFit = parseTransform(
+      await deskPage.locator(".vmap-world").evaluate((el) => getComputedStyle(el).transform)
+    );
+    record(
+      "J5-Map",
+      "floating-zoom-and-fit-buttons-clickable",
+      afterBtnZoom.scale > beforeBtnZoom.scale * 1.1 && afterBtnFit.scale < afterBtnZoom.scale * 0.9,
+      `zoomBtn=${beforeBtnZoom.scale.toFixed(2)}->${afterBtnZoom.scale.toFixed(2)}, fitBtn=${afterBtnFit.scale.toFixed(2)}`
+    );
+
     // --- Journey 8: Stress Tree Search (`/` without stray slash) ---
     await deskPage.keyboard.press("/");
     await deskPage.waitForSelector(".palette-input");

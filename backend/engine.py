@@ -814,10 +814,15 @@ class InklingLoomEngine:
                                     and batched_cache is not None
                                     and b not in finished_batch_caches
                                 ):
-                                    finished_batch_caches[b] = (
-                                        list(branch_tokens[b]),
-                                        extract_batch_cache_slice(batched_cache, b),
-                                    )
+                                    try:
+                                        snap = [c.extract(b) for c in batched_cache]
+                                        mx.eval([c.state for c in snap])
+                                        finished_batch_caches[b] = (
+                                            prompt_ids + list(branch_tokens[b]),
+                                            snap,
+                                        )
+                                    except Exception:
+                                        pass
                                 step_items.append(
                                     {
                                         "branchIndex": b,
