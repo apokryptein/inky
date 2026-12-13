@@ -69,9 +69,15 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
   }, [selectedIdx]);
 
   if (!node.tokens || node.tokens.length === 0) {
-    const plain = trimLeadingSpace ? node.text.replace(/^ /, "") : node.text;
+    const plain = trimLeadingSpace ? node.text.replace(/^\s+/, "") : node.text;
     return <span className="plain-node-text">{plain}</span>;
   }
+
+  const firstNonEmptyIdx = trimLeadingSpace
+    ? node.tokens.findIndex(
+        (t) => SPECIAL_TOKEN_RE.test(t.text.trim()) || t.text.trim().length > 0
+      )
+    : 0;
 
   const hoveredToken: TokenSpan | null =
     hoveredIdx !== null ? node.tokens[hoveredIdx] ?? null : null;
@@ -81,14 +87,17 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
   return (
     <>
       {node.tokens.map((tok, idx) => {
+        if (trimLeadingSpace && firstNonEmptyIdx > 0 && idx < firstNonEmptyIdx) {
+          return null;
+        }
         const colors = tokenLensColors(tok.prob, tok.klBits, tok.top1Changed, lens);
         const isSelected = selectedIdx === idx;
         const isExtHit = externalHighlightIdx === idx;
         const isFresh = Boolean(node.meta?.streaming && idx >= node.tokens.length - 3);
         const isSpecial = SPECIAL_TOKEN_RE.test(tok.text.trim());
         const displayText =
-          !isSpecial && idx === 0 && trimLeadingSpace
-            ? tok.text.replace(/^ /, "")
+          !isSpecial && trimLeadingSpace && idx === firstNonEmptyIdx
+            ? tok.text.replace(/^\s+/, "")
             : tok.text;
         const leadMatch = !isSpecial ? displayText.match(/^([ \t]+)(.+)$/s) : null;
         const leadingWs = leadMatch ? leadMatch[1] : "";

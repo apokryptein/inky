@@ -25,6 +25,24 @@ export function getLineageText(tree: LoomTree, targetNodeId: string): string {
     .join("");
 }
 
+/** Map every reachable node ID in the tree to its depth (root = 0). */
+export function buildNodeDepthMap(tree: LoomTree): Map<string, number> {
+  const depths = new Map<string, number>();
+  const queue: [string, number][] = [[tree.rootId, 0]];
+  while (queue.length > 0) {
+    const [id, d] = queue.shift()!;
+    if (depths.has(id)) continue;
+    depths.set(id, d);
+    const node = tree.nodes[id];
+    if (node) {
+      for (const cid of node.children) {
+        if (!depths.has(cid)) queue.push([cid, d + 1]);
+      }
+    }
+  }
+  return depths;
+}
+
 /** Collect all descendant IDs of a node (inclusive). */
 export function collectSubtreeIds(tree: LoomTree, nodeId: string): string[] {
   const out: string[] = [];
@@ -84,7 +102,7 @@ export function tokenLensColors(
   }
 
   if (lens === "loop") {
-    if (klBits === undefined || klBits < 0.32) {
+    if (klBits === undefined || (!top1Changed && klBits < 0.55)) {
       return {
         bg: "transparent",
         border: "transparent",
@@ -92,9 +110,9 @@ export function tokenLensColors(
         strong: false,
       };
     }
-    const norm = Math.max(0, Math.min(1, (klBits - 0.3) / 2.4));
-    const bgPct = Math.round(10 + norm * 24);
-    const bdPct = top1Changed ? 92 : Math.round(32 + norm * 50);
+    const norm = Math.max(0, Math.min(1, (klBits - 0.5) / 2.2));
+    const bgPct = top1Changed ? Math.round(16 + norm * 18) : Math.round(9 + norm * 16);
+    const bdPct = top1Changed ? 92 : Math.round(34 + norm * 44);
     return {
       bg: `color-mix(in srgb, var(--sig-loop) ${bgPct}%, transparent)`,
       border: `color-mix(in srgb, var(--sig-loop) ${bdPct}%, transparent)`,
@@ -210,7 +228,21 @@ export function computeVerticalMapLayout(
   }
 
   function computeTicks(node: LoomNode) {
-    if (!node.tokens || node.tokens.length === 0) return [];
+    if (!node.tokens || node.tokens.length === 0) {
+      // Give human-written turns quiet ink-rule ticks so they never look like empty 0t placeholders
+      const trimmed = (node.text || "").trim();
+      if (trimmed.length === 0) return [];
+      const count = Math.max(2, Math.min(compact ? 4 : 7, Math.ceil(trimmed.length / 45)));
+      const out: { relY: number; color: string; strength: number }[] = [];
+      for (let i = 0; i < count; i++) {
+        out.push({
+          relY: (i + 0.5) / count,
+          color: "var(--text-dim)",
+          strength: 0.45,
+        });
+      }
+      return out;
+    }
     const maxSlots = compact ? 8 : 18;
     const step = Math.max(1, Math.floor(node.tokens.length / maxSlots));
     const hasLoopData = Boolean(node.meta?.loopDiffComputed);

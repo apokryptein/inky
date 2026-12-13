@@ -30,7 +30,11 @@ import {
   streamGenerate,
   triggerModelLoad,
 } from "./api";
-import { CommandPalette, type PaletteCommand } from "./components/CommandPalette";
+import {
+  CommandPalette,
+  type PaletteCommand,
+  type SearchableNode,
+} from "./components/CommandPalette";
 import { ContextMenu, type ContextMenuItem } from "./components/ContextMenu";
 import { HorizonRail } from "./components/HorizonRail";
 import { LoomColumn } from "./components/LoomColumn";
@@ -56,6 +60,7 @@ import {
 import { ALT_KEY, IS_APPLE, modKey, shiftModKey } from "./utils/platform";
 import { synthAudio } from "./utils/synthAudio";
 import {
+  buildNodeDepthMap,
   collectSubtreeIds,
   getLineage,
   getLineageText,
@@ -1183,6 +1188,15 @@ export default function App() {
         setShowHorizon((v) => !v);
         return;
       }
+      if (e.key === "/") {
+        e.preventDefault();
+        setShowTreeDrawer(false);
+        setContextMenu(null);
+        setThemeMenuOpen(false);
+        // Defer mount by one tick so the triggering '/' keystroke never lands in the autofocused input
+        window.setTimeout(() => setPaletteOpen(true), 0);
+        return;
+      }
       if (e.key === "k" || e.key === "K") {
         if (treeRef.current) handleToggleBookmark(treeRef.current.activeNodeId);
         return;
@@ -1384,6 +1398,21 @@ export default function App() {
     switchMode,
     tree,
   ]);
+
+  const searchableNodes: SearchableNode[] = useMemo(() => {
+    if (!tree) return [];
+    const depths = buildNodeDepthMap(tree);
+    return Object.values(tree.nodes)
+      .filter((n) => depths.has(n.id))
+      .map((n) => ({
+        id: n.id,
+        depth: depths.get(n.id) ?? 0,
+        text: n.text || "",
+        bookmarked: Boolean(n.bookmarked),
+        source: n.source,
+      }))
+      .sort((a, b) => a.depth - b.depth);
+  }, [tree]);
 
   const paletteCommands: PaletteCommand[] = useMemo(
     () => [
@@ -2014,6 +2043,11 @@ export default function App() {
       <CommandPalette
         open={paletteOpen}
         commands={paletteCommands}
+        nodes={searchableNodes}
+        onSelectNode={(nid) => {
+          synthAudio.playTimeStep("down");
+          handleSelectNode(nid);
+        }}
         onClose={() => setPaletteOpen(false)}
       />
 

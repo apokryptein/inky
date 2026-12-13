@@ -10,7 +10,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import type { LensMode, LoomTree } from "../types";
-import { avgNodeEntropy, computeVerticalMapLayout } from "../utils/tree";
+import { avgNodeEntropy, buildNodeDepthMap, computeVerticalMapLayout } from "../utils/tree";
 import { modKey } from "../utils/platform";
 
 interface VerticalMapProps {
@@ -284,13 +284,19 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
     return map;
   }, [tree]);
 
+  const depthMap = useMemo(() => buildNodeDepthMap(tree), [tree]);
+
   const effectiveHoverId = hoveredId ?? syncedHoverId;
   const isHoverPreview = Boolean(effectiveHoverId && effectiveHoverId !== tree.activeNodeId);
   const previewNode =
     (isHoverPreview && effectiveHoverId ? tree.nodes[effectiveHoverId] : null) ??
     tree.nodes[tree.activeNodeId];
+  const previewDepth = previewNode ? depthMap.get(previewNode.id) ?? 0 : 0;
   const previewText =
-    (previewNode?.text || "").replace(/\s+/g, " ").trim() || "(empty)";
+    (previewNode?.text || "")
+      .replace(/<\|endoftext\|>/g, " [END]")
+      .replace(/^\s+/, "")
+      .trim() || "(empty)";
   const previewEntropy = previewNode ? avgNodeEntropy(previewNode) : null;
   const activeSiblings = previewNode?.parentId
     ? tree.nodes[previewNode.parentId]?.children ?? []
@@ -619,66 +625,79 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
 
       {!compact && previewNode && (
         <div className="vmap-footer">
-          <div className="vmap-footer-meta">
-            <span className={`vmap-footer-pill ${isHoverPreview ? "is-hover" : ""}`}>
-              {isHoverPreview
-                ? "Preview"
-                : previewNode.id === tree.rootId
-                  ? "Start"
+          <div className="vmap-footer-top">
+            <div className="vmap-footer-meta">
+              <span className={`vmap-footer-pill ${isHoverPreview ? "is-hover" : ""}`}>
+                {isHoverPreview
+                  ? `Preview · ${previewDepth === 0 ? "Start" : `Turn ${previewDepth}`}`
+                  : previewDepth === 0
+                    ? "Start"
+                    : `Turn ${previewDepth}`}
+              </span>
+              <span className="vmap-footer-kind">
+                {previewNode.source === "human"
+                  ? "Edited"
                   : previewNode.source === "fork"
-                    ? "Branch"
+                    ? "Fork"
                     : `${previewNode.tokens.length || "0"} tok`}
-            </span>
-            {activeSiblings.length > 1 && sibIndex >= 0 && (
-              <span className="vmap-footer-sib">
-                {sibIndex + 1} of {activeSiblings.length}
               </span>
-            )}
-            {previewEntropy !== null && (
-              <span className="vmap-footer-ent" title="Average uncertainty">
-                {previewEntropy.toFixed(1)}b
-              </span>
-            )}
-            <span className="vmap-footer-preview">{previewText}</span>
+              {activeSiblings.length > 1 && sibIndex >= 0 && (
+                <span className="vmap-footer-sib">
+                  {sibIndex + 1} of {activeSiblings.length}
+                </span>
+              )}
+              {previewNode.bookmarked && (
+                <span className="vmap-footer-bm" title="Bookmarked">
+                  <Bookmark size={11} />
+                </span>
+              )}
+              {previewEntropy !== null && (
+                <span className="vmap-footer-ent" title="Average uncertainty">
+                  {previewEntropy.toFixed(1)}b
+                </span>
+              )}
+            </div>
+
+            <div className="vmap-footer-actions">
+              <span className="vmap-nav-hint">↑↓ turns · ←→ branches · / search</span>
+              <button
+                className="btn-secondary btn-sm"
+                onClick={() => onEnterLoom?.(tree.activeNodeId)}
+                title="Open selected turn in Write view (Enter)"
+              >
+                Open <kbd>↵</kbd>
+              </button>
+              <button
+                className={`btn-ghost btn-xs ${
+                  tree.nodes[tree.activeNodeId]?.bookmarked ? "is-bookmarked" : ""
+                }`}
+                onClick={() => onToggleBookmark?.(tree.activeNodeId)}
+                title="Bookmark (K)"
+              >
+                <Bookmark size={13} />
+              </button>
+              <button
+                className={`btn-ghost btn-xs ${
+                  hoistRootId === tree.activeNodeId ? "is-bookmarked" : ""
+                }`}
+                onClick={() => onToggleHoist?.(tree.activeNodeId)}
+                title="Focus subtree (H)"
+              >
+                <Pin size={13} />
+              </button>
+              {tree.activeNodeId !== tree.rootId && (
+                <button
+                  className="btn-ghost btn-xs danger-text"
+                  onClick={() => onDeleteNode?.(tree.activeNodeId)}
+                  title={`Delete branch (${modKey("Z")} to undo)`}
+                >
+                  <Trash2 size={13} />
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="vmap-footer-actions">
-            <span className="vmap-nav-hint">↑↓ turns · ←→ branches</span>
-            <button
-              className="btn-secondary btn-sm"
-              onClick={() => onEnterLoom?.(tree.activeNodeId)}
-              title="Open selected turn in Write view (Enter)"
-            >
-              Open <kbd>↵</kbd>
-            </button>
-            <button
-              className={`btn-ghost btn-xs ${
-                tree.nodes[tree.activeNodeId]?.bookmarked ? "is-bookmarked" : ""
-              }`}
-              onClick={() => onToggleBookmark?.(tree.activeNodeId)}
-              title="Bookmark (K)"
-            >
-              <Bookmark size={13} />
-            </button>
-            <button
-              className={`btn-ghost btn-xs ${
-                hoistRootId === tree.activeNodeId ? "is-bookmarked" : ""
-              }`}
-              onClick={() => onToggleHoist?.(tree.activeNodeId)}
-              title="Focus subtree (H)"
-            >
-              <Pin size={13} />
-            </button>
-            {tree.activeNodeId !== tree.rootId && (
-              <button
-                className="btn-ghost btn-xs danger-text"
-                onClick={() => onDeleteNode?.(tree.activeNodeId)}
-                title={`Delete branch (${modKey("Z")} to undo)`}
-              >
-                <Trash2 size={13} />
-              </button>
-            )}
-          </div>
+          <div className="vmap-footer-passage">{previewText}</div>
         </div>
       )}
 

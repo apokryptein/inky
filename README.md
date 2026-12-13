@@ -147,7 +147,7 @@ This binds to `0.0.0.0:8765` and prints your local network (and Tailscale) addre
 | `⌥` *(hold)* | Temporarily peek at **Odds** or **Loops** highlights |
 | `⌘Z` / `⇧⌘Z` | Undo / Redo edits, deletes, forks, and bookmarks |
 | `K` / `H` | Bookmark current turn / Focus subtree in Map |
-| `⌘K` | Command Palette (themes, font, audio, navigation) |
+| `⌘K` / `/` | Command Palette — search passages, jump to bookmarks, switch themes |
 | `Esc` | Stop generating, close popovers, or return to **Write** |
 
 Right-click (or long-press on touchscreens) any branch card or Map bar for quick actions including copying the full story path, bookmarking, focusing a subtree, or deleting a branch.

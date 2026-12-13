@@ -1077,23 +1077,28 @@ button {
   color: var(--text);
 }
 
-/* Bottom preview bar in full MAP */
+/* Bottom passage reader bar in full MAP */
 .vmap-footer {
-  height: 44px;
-  min-height: 44px;
   border-top: 1px solid var(--border);
   background: var(--bg-elev);
-  padding: 0 14px;
+  padding: 9px 16px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 152px;
+}
+
+.vmap-footer-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
 }
 
 .vmap-footer-meta {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
   flex: 1;
 }
@@ -1113,6 +1118,20 @@ button {
   background: var(--accent-soft);
 }
 
+.vmap-footer-kind {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.vmap-footer-bm {
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
 .vmap-nav-hint {
   font-family: var(--font-mono);
   font-size: 10.5px;
@@ -1128,13 +1147,14 @@ button {
   flex-shrink: 0;
 }
 
-.vmap-footer-preview {
-  font-family: var(--font-mono);
-  font-size: 12px;
+.vmap-footer-passage {
+  font-family: var(--font-serif);
+  font-size: 14px;
+  line-height: 1.5;
   color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-y: auto;
+  max-height: 82px;
+  white-space: pre-wrap;
 }
 
 .vmap-footer-actions {
@@ -2782,8 +2802,26 @@ button {
   gap: 2px;
 }
 
+.palette-group-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+  padding: 8px 10px 4px;
+}
+
+.palette-bm-ico {
+  color: var(--accent);
+  margin-right: 5px;
+  vertical-align: -1px;
+  flex-shrink: 0;
+}
+
 .palette-label {
   font-size: 13px;
+  display: flex;
+  align-items: center;
 }
 
 .palette-hint {

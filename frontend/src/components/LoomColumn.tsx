@@ -99,6 +99,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
   const [swipeAnim, setSwipeAnim] = useState<"left" | "right" | null>(null);
   const [mobileCardIdx, setMobileCardIdx] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const appendTextareaRef = useRef<HTMLTextAreaElement>(null);
   const proseScrollRef = useRef<HTMLDivElement>(null);
   const takeCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const takesRowRef = useRef<HTMLDivElement>(null);
@@ -226,6 +227,13 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
     el.style.height = "auto";
     el.style.height = `${Math.max(82, el.scrollHeight)}px`;
   }, [editDraft, editingNodeId]);
+
+  useEffect(() => {
+    const el = appendTextareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(64, el.scrollHeight)}px`;
+  }, [appendDraft, showAppend]);
 
   const startEdit = (node: LoomNode) => {
     setEditingNodeId(node.id);
@@ -525,7 +533,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                   >
                     <TokenHeatmapText
                       node={node}
-                      lens={lens}
+                      lens={isActive ? lens : "clean"}
                       interactive={true}
                       externalHighlightIdx={isActive ? sparkHoverIdx : null}
                       externalOpenIdx={isActive ? sparkOpenIdx : null}
@@ -563,18 +571,19 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
           {activeNode && editingNodeId !== activeNode.id && (
             <div className="spine-tail">
               {showAppend ? (
-                <div className="inline-append-row">
-                  <input
-                    className={`inline-append-input ${serifFont ? "font-serif" : "font-mono"}`}
+                <div className="inline-editor-box" onClick={(e) => e.stopPropagation()}>
+                  <textarea
+                    ref={appendTextareaRef}
+                    className={`inline-textarea ${serifFont ? "font-serif" : "font-mono"}`}
                     value={appendDraft}
                     onChange={(e) => setAppendDraft(e.target.value)}
-                    placeholder="Add your own text and press Enter…"
+                    placeholder="Write a continuation turn…"
                     autoFocus
                     onKeyDown={(e) => {
                       if (e.key === "Escape") {
                         setShowAppend(false);
                         setAppendDraft("");
-                      } else if (e.key === "Enter") {
+                      } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                         e.preventDefault();
                         if (appendDraft) {
                           onAppendHumanText(activeNode.id, appendDraft);
@@ -584,18 +593,35 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                       }
                     }}
                   />
-                  <button
-                    className="btn-primary btn-sm"
-                    onClick={() => {
-                      if (appendDraft) {
-                        onAppendHumanText(activeNode.id, appendDraft);
-                        setAppendDraft("");
-                      }
-                      setShowAppend(false);
-                    }}
-                  >
-                    Add
-                  </button>
+                  <div className="inline-editor-actions">
+                    <span className="editor-hint">
+                      {modKey("↵")} add turn · Esc cancel
+                    </span>
+                    <div className="editor-btn-group">
+                      <button
+                        className="btn-ghost btn-sm"
+                        onClick={() => {
+                          setShowAppend(false);
+                          setAppendDraft("");
+                        }}
+                      >
+                        <X size={12} /> Cancel
+                      </button>
+                      <button
+                        className="btn-primary btn-sm"
+                        disabled={!appendDraft}
+                        onClick={() => {
+                          if (appendDraft) {
+                            onAppendHumanText(activeNode.id, appendDraft);
+                            setAppendDraft("");
+                          }
+                          setShowAppend(false);
+                        }}
+                      >
+                        <Check size={12} /> Add turn
+                      </button>
+                    </div>
+                  </div>
                 </div>
               ) : (
                 <div className="spine-seam-bar">
