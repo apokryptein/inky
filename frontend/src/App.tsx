@@ -148,11 +148,21 @@ export default function App() {
   const isMobile = viewportW < 720;
   const isCompactLayout = viewportW < 960;
 
-  // Apply semantic theme to document root & persist
+  // Apply semantic theme to document root, sync browser status-bar theme-color, & persist
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("inkling_theme", theme);
+    const metaTheme = THEMES.find((t) => t.id === theme);
+    const metaEl = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (metaTheme && metaEl) {
+      metaEl.content = metaTheme.swatchBg;
+    }
   }, [theme]);
+
+  // Keep browser tab title clean like native document software: "<Doc> — Inky"
+  useEffect(() => {
+    document.title = tree?.title ? `${tree.title} — Inky` : "Inky";
+  }, [tree?.title]);
 
   useEffect(() => {
     localStorage.setItem("inkling_map_width", String(Math.round(mapWidth)));

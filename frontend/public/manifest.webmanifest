@@ -1,17 +1,29 @@
 {
-  "name": "Inky — Branching Base-Model Studio",
+  "name": "Inky",
   "short_name": "Inky",
-  "description": "A local branching writer for base language models on Apple Silicon",
+  "description": "A local branching writing app for base language models.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#d9d8d2",
   "theme_color": "#d9d8d2",
   "icons": [
     {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
       "src": "/inky-icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }
